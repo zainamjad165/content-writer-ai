@@ -1,0 +1,28 @@
+.env
+.streamlit/secrets.toml
+feedback/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Local secrets
+.env.*
+!.env.example
+
+# Local backups and test output
+_backup-*/
+_pytest*/
+pytest-*.txt
+app-before-encoding-fix.py
+voices.txt
+
+# Python-generated files
+*.py[cod]
+
+# Generated media and local data
+videos/
+*.mp4
+*.mp3
+feedback.csv
+reviews.csv

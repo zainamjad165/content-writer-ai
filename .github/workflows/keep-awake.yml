@@ -1,0 +1,20 @@
+name: keep-awake
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the app so it does not sleep
+        run: |
+          URL="${{ secrets.APP_URL }}"
+          if [ -z "$URL" ]; then echo "Set repo secret APP_URL to your Streamlit URL."; exit 0; fi
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "$URL")
+            echo "attempt $i -> $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 15
+          done
+          echo "App did not return 200; it may be cold-starting."
