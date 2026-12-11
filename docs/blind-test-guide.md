@@ -4,7 +4,7 @@
 
 **What you need**
 - One judge: a working copywriter, ideally one who has not seen the tool's output before. Your cousin helped shape the structure, so she is the more biased judge; the professional is the stronger test.
-- 10 real briefs (8 is the minimum before a result means anything). Mix product types, English and Roman Urdu, and voiceover and shot-list scripts. Remove client names.
+- 10 real briefs (8 is the minimum before a result means anything). Mix product types, and voiceover and shot-list scripts. Remove client names.
 - About two hours.
 
 ## Step 1: write both outputs fairly

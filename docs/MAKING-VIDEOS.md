@@ -8,9 +8,8 @@ The app turns a finished script into a **vertical 720 x 1280 MP4** (Reels, Short
 | Joining and drawing the video | ffmpeg (inside the `imageio-ffmpeg` package) and Pillow | free |
 | The customer's product pictures (optional) | uploaded in the app, shown with a slow zoom | free |
 | Stock footage for lifestyle scenes (optional) | Pexels, with a free API key | free |
-| The voice | Microsoft's free Edge voices through `edge-tts` (English and Urdu) | free |
-| Roman Urdu turned into Urdu script, so the Urdu voice can read it | one request to the Gemini AI you already use | free (uses 1 request) |
-| On-screen text and captions | drawn by the app, with bundled fonts (English and Urdu) | free |
+| The voice | Microsoft's free Edge voices through `edge-tts` (English) | free |
+| On-screen text and captions | drawn by the app, with bundled fonts (English) | free |
 
 Each part of the script becomes one part of the video. A shot list uses its timestamps, its on-screen text and its voiceover. A plain voiceover script is split into sentences, shown as captions. With a voiceover, each sentence stays on screen exactly as long as it is spoken plus a short pause, so the video follows the real narration (a "30 seconds" script may come out at 26 or 31 seconds) and captions stay in sync. Without a voiceover, the sentences are spread over the reel length you picked.
 
@@ -32,12 +31,11 @@ Pexels' free limits (as published) are 200 requests an hour and 20,000 a month. 
 ## Using it
 1. Write a script as usual.
 2. Open **Make a video from this script**, choose the version, and upload product pictures if you have them.
-3. Choose a voice, a speed and captions. For English, the **Natural** voices (Ava, Andrew, Emma, Brian) sound the most human; Clear and British voices are steadier but flatter. Roman Urdu and Urdu use Uzma or Asad. Speed is Slower, Normal or Faster. Press **Preview this voice** to hear the start of your script first, then look at the plan and press **Make the video**.
+3. Choose a voice, a speed and captions. The **Natural** voices (Ava, Andrew, Emma, Brian) sound the most human; Clear and British voices are steadier but flatter. Speed is Slower, Normal or Faster. Press **Preview this voice** to hear the start of your script first, then look at the plan and press **Make the video**.
 4. Watch it, download the MP4, and copy the credits into your post.
 
 ## Things to know
 - **The voice is free but unofficial.** `edge-tts` uses the voice service built into Microsoft Edge. It needs no account, but it is not a supported product: it can stop working, and its terms for commercial use are not clear. If the voice fails, the video is made with captions only and you are told why. For work you sell, consider recording your own voiceover.
-- **Urdu voices:** pronunciation of names, numbers and English words inside Urdu can be off. Have a native speaker listen before posting.
 - **Stock footage never shows your product.** Use your own pictures for product shots.
 - **Credits:** the app lists the Pexels creators it used. Add them to your post when you can, and read Pexels' license page for the rules (for example, no implying endorsement by people or brands in the footage).
 - **Music is not included.** Add it in your editing app, using music you have the right to use.
@@ -51,5 +49,4 @@ Pexels' free limits (as published) are 200 requests an hour and 20,000 a month. 
 | "No voiceover: The free voice service could not be reached or has changed." | Microsoft's voice service did not answer. Try again later, or use captions only. |
 | "Pexels rejected the API key." | Check the `PEXELS_API_KEY` secret. |
 | "The free Pexels limit has been reached for now." | Wait. The video is made with your pictures or cards instead. |
-| "No voiceover: the Roman Urdu could not be converted..." | The AI conversion failed (often a free limit). Try again in a minute. |
 | "Making the video took too long." | Use a shorter script or fewer parts. |

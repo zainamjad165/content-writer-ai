@@ -19,18 +19,18 @@
   {
     "type": "caption",
     "note": "Starter example written as a placeholder. Replace with real expert captions.",
-    "language": "Roman Urdu",
+    "language": "English",
     "length": "Short",
     "brief": {
-      "product": "Cotton summer kurta for men",
-      "audience": "Young men in Pakistan",
+      "product": "Cotton summer shirt for men",
+      "audience": "Men looking for cool summer wear",
       "qualities": [
         "Soft breathable cotton",
         "Does not shrink"
       ],
       "offer": "Cash on delivery"
     },
-    "script": "Garmi mein bhi style aur araam saath saath. 😎 Halka cotton, dhone ke baad sikarta nahi. Cash on delivery available hai, abhi DM karein.\n\n#kurta #summerwear #mensfashion #pakistan"
+    "script": "Style and comfort in the summer heat. 😎 Light cotton that doesn't shrink after washing. Cash on delivery available, DM us now.\n\n#summershirt #mensfashion #summerwear #cotton"
   },
   {
     "type": "ad",

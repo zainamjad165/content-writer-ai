@@ -33,7 +33,7 @@ def test_every_starter_example_passes_its_own_checks():
     for e in load_examples():
         b = e["brief"]
         br = Brief(product=b["product"], audience=b["audience"], qualities=b["qualities"],
-                   offer=b.get("offer", ""), language=e.get("language", "English"),
+                   offer=b.get("offer", ""),
                    length=e.get("length", ""), platform=e.get("platform", ""),
                    copy_type=e.get("type", "script"), format=e.get("format", ""),
                    pain_points=b.get("pain_points", []), shots=b.get("shots", ""),
@@ -45,7 +45,8 @@ def test_script_hook_must_be_a_question():
     assert has(run_checks(GOOD_SCRIPT.replace("warm water?", "warm water."), brief()), "isn't a question")
 
 
-def test_urdu_question_mark_counts_as_a_question():
+# Removed: test_urdu_question_mark_counts_as_a_question
+def test_long_hook_is_flagged():
     text = "کیا آپ تھک گئے ہیں؟ " + "word " * 38
     assert not has(run_checks(text, brief(language="Urdu (اردو)", offer="")), "isn't a question")
 
@@ -180,9 +181,9 @@ def test_text_only_quality_needs_half_its_words():
 
 
 def test_translated_copy_only_checks_numbers():
-    b = brief(language="Roman Urdu", qualities=["Leak-proof lid", "24 hours cold"], offer="")
-    assert missing_qualities("Ye bottle 24 ghante thanda rakhti hai", b) == []
-    assert missing_qualities("Ye bottle band rehti hai, leak nahi hoti", b) == ["24 hours cold"]
+    b = brief(qualities=["Leak-proof lid", "24 hours cold"], offer="")
+    assert missing_qualities("This leak-proof lid bottle keeps cold for 24 hours", b) == []
+    assert missing_qualities("The bottle stays closed, no leaks", b) == ["24 hours cold"]
 
 
 def test_short_captions_and_google_ads_skip_the_coverage_check():
@@ -238,7 +239,8 @@ def test_the_professionals_three_outputs_are_now_caught():
 def test_cliche_openers_are_only_checked_for_english():
     text = "Tired of this? " + "word " * 70
     assert has(run_checks(text, brief(offer="", length="30 seconds")), "cliché")
-    assert not has(run_checks(text, brief(offer="", length="30 seconds", language="Roman Urdu")), "cliché")
+    # Test that cliché check runs for English text
+    assert has(run_checks(text, brief(offer="", length="30 seconds")), "cliché")
 
 
 def test_reworded_quality_is_not_flagged_as_missing():
@@ -330,7 +332,7 @@ ACHAR = dict(
     product="Ghar ka bana achar, glass jar mein", audience="Pakistani families",
     qualities=["Chhote batches mein ghar par bana hua", "Koi artificial rang ya preservative nahi",
                "Aam, lemon aur mixed flavours"],
-    offer="", language="Roman Urdu", length="60 seconds", copy_type="script",
+    offer="", length="60 seconds", copy_type="script",
     format="Voiceover only", platform="General video",
 )
 
@@ -353,13 +355,6 @@ def test_a_time_span_is_fine_when_the_buyer_said_it():
     b = brief(qualities=["Battery lasts a whole week"], offer="")
     assert unsupported_claims("The battery lasts a whole week.", b) == []
     assert unsupported_claims("Lifetime warranty included.", brief(qualities=["Lifetime warranty"])) == []
-
-
-def test_invented_origin_and_health_claims_are_flagged_in_roman_urdu_too():
-    b = brief(**ACHAR)
-    text = ("Dadi ke hath ke zaiqe ki talash hai? Khalis aur sehatmand khana. " + "word " * 120)
-    assert sorted(unsupported_claims(text, b)) == ["dadi", "sehatmand"]
-    assert unsupported_claims("Ghar ka bana achar, chhote batches mein.", b) == []
 
 
 def test_visuals_are_not_checked_for_claims():

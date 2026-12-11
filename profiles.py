@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-from prompt import LANGUAGES, TONES, Brief, get_copy_type
+from prompt import TONES, Brief, get_copy_type
 
 MAX_TONES = 4
 MAX_PROFILES = 50
@@ -24,7 +24,8 @@ def clean_profile(raw) -> dict:
     for key in TEXT_KEYS:
         value = raw.get(key, "")
         out[key] = value.strip()[:1000] if isinstance(value, str) else ""
-    out["language"] = raw.get("language") if raw.get("language") in LANGUAGES else "English"
+    # Language is always English
+    out["language"] = "English"
     tones = raw.get("tones") if isinstance(raw.get("tones"), list) else []
     out["tones"] = [t for t in tones if t in TONES][:MAX_TONES] or [TONES[0]]
     return out
@@ -80,7 +81,7 @@ def brief_to_state(brief: Brief) -> dict:
         "qualities": "\n".join(brief.qualities_clean), "offer": brief.offer,
         "pain_points": "\n".join(brief.pain_points_clean), "cta": brief.cta, "avoid": brief.avoid,
         "extra": brief.extra,
-        "language": brief.language if brief.language in LANGUAGES else "English",
+        "language": "English",
         "tones": [brief.tone] if brief.tone in TONES else [TONES[0]],
     }
     if brief.length in ct.lengths:

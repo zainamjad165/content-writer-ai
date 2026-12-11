@@ -52,7 +52,7 @@ def _brief_from_row(row: dict, key: str) -> Brief:
     return Brief(
         product=row.get("product", ""), audience=row.get("audience", ""),
         qualities=_items(row.get("qualities", "")), pain_points=_items(row.get("pain_points", "")),
-        offer=row.get("offer", ""), language=row.get("language") or "English",
+        offer=row.get("offer", ""),
         length=row.get("length", ""), tone=tone, platform=row.get("platform", ""),
         avoid=row.get("avoid", ""), extra=row.get("extra", ""), keywords=row.get("keywords", ""),
         copy_type=key, format=row.get("format", ""), shots=row.get("shots", ""), cta=row.get("cta", ""),

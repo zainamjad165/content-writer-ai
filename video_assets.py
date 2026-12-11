@@ -22,12 +22,10 @@ _search_cache: dict = {}          # (url, query) -> (time, results); keeps us fa
 
 VOICES = {
     "English": {"Female": "en-US-AriaNeural", "Male": "en-US-GuyNeural"},
-    "Roman Urdu": {"Female": "ur-PK-UzmaNeural", "Male": "ur-PK-AsadNeural"},
-    "Urdu (\u0627\u0631\u062f\u0648)": {"Female": "ur-PK-UzmaNeural", "Male": "ur-PK-AsadNeural"},
 }
 
 
-# Natural voices offered in the app. Existing VOICES and voice_for() remain unchanged.
+# Natural voices offered in the app.
 VOICE_OPTIONS = {
     "English": {
         "Natural female (Ava)": "en-US-AvaMultilingualNeural",
@@ -39,20 +37,13 @@ VOICE_OPTIONS = {
         "British female (Sonia)": "en-GB-SoniaNeural",
         "British male (Ryan)": "en-GB-RyanNeural",
     },
-    "Roman Urdu": {
-        "Female (Uzma)": "ur-PK-UzmaNeural",
-        "Male (Asad)": "ur-PK-AsadNeural",
-    },
-    "Urdu (\u0627\u0631\u062f\u0648)": {
-        "Female (Uzma)": "ur-PK-UzmaNeural",
-        "Male (Asad)": "ur-PK-AsadNeural",
-    },
 }
 
 
 def voice_options(language: str) -> dict:
     """Return friendly voice labels and Edge voice IDs for the selected language."""
-    return VOICE_OPTIONS.get(language) or VOICE_OPTIONS["English"]
+    # Language is always English
+    return VOICE_OPTIONS["English"]
 
 
 class AssetError(Exception):
@@ -202,27 +193,3 @@ def media_duration(path: Path, ffmpeg_exe: str) -> float:
         raise AssetError("Could not read the length of a sound file.")
     hours, minutes, seconds = match.groups()
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
-
-
-# ---------------------------------------------------------------- Roman Urdu -> Urdu script
-def urdu_script_prompt(lines: list) -> tuple:
-    """(system, user) asking the AI to rewrite Roman Urdu lines in Urdu script, for the Urdu voice."""
-    system = ("You convert Roman Urdu (Urdu written in English letters) into correct, natural Urdu script, "
-              "the way it would be spoken aloud. Keep brand names, product names and English words that "
-              "people say in English (like 'order', 'delivery', 'link') in English letters. Do not translate "
-              "or change the meaning. Answer with exactly the same number of lines, each starting with its "
-              "number and a full stop, and nothing else.")
-    user = "\n".join(f"{i}. {line}" for i, line in enumerate(lines, start=1))
-    return system, user
-
-
-def parse_urdu_lines(text: str, expected: int):
-    """The converted lines in order, or None if the answer does not match what was asked."""
-    found = {}
-    for line in text.splitlines():
-        match = re.match(r"\s*(\d+)\s*[.)]\s*(.+)$", line)
-        if match:
-            found[int(match.group(1))] = match.group(2).strip()
-    if sorted(found) != list(range(1, expected + 1)):
-        return None
-    return [found[i] for i in range(1, expected + 1)]

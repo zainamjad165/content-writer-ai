@@ -26,10 +26,10 @@ def test_blank_qualities_dropped():
 
 
 def test_script_prompt_contains_brief_and_rules():
-    system, user = build_prompt(make_brief(language="Roman Urdu", length="15 seconds"),
+    system, user = build_prompt(make_brief(length="15 seconds"),
                                 rules="RULE-X", examples=[])
     assert "RULE-X" in system and VERSION_SEPARATOR in system
-    assert "Steel bottle" in user and "Roman Urdu" in user
+    assert "Steel bottle" in user
     assert "35-45 words" in user and "Free delivery" in user
 
 
@@ -79,15 +79,6 @@ def test_rules_files_exist_for_every_type():
     for key in COPY_TYPES:
         assert load_rules(key), key
     assert "HOOK" in load_rules("script")
-
-
-def test_examples_are_filtered_by_type_and_language():
-    exs = load_examples()
-    assert {e.get("type", "script") for e in exs} == set(COPY_TYPES)
-    pick = pick_examples(make_brief(copy_type="caption", language="Roman Urdu"), exs, limit=1)
-    assert pick[0]["type"] == "caption" and pick[0]["language"] == "Roman Urdu"
-    assert all(e.get("type", "script") == "ad"
-               for e in pick_examples(make_brief(copy_type="ad"), exs))
 
 
 def test_every_type_has_a_starter_example():
@@ -227,7 +218,7 @@ def test_examples_are_matched_to_the_chosen_format():
 
 
 def test_shot_example_brief_details_are_shown_to_the_model():
-    system, _ = build_prompt(make_brief(format="Shot-by-shot (timestamps)", language="English"),
+    system, _ = build_prompt(make_brief(format="Shot-by-shot (timestamps)"),
                              rules="r")
     assert "problems it solves=" in system and "shots available=" in system
 

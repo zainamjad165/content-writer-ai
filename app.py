@@ -18,14 +18,14 @@ from feedback import (feedback_csv_bytes, followup_messages, generation_messages
 from autofix import auto_fix_many
 from checks import is_shot_list, rank_versions, run_checks, spoken_text
 from exports import history_csv, parse_shot_list, to_docx, to_markdown, to_text
-from video_pipeline import MAX_IMAGES, VideoRequest, build_plan, make_video, urdu_converter
+from video_pipeline import MAX_IMAGES, VideoRequest, build_plan, make_video
 from video_plan import SOURCE_CHOICES
 from video_assets import AssetError, synthesize, voice_options
 from video_render import RenderError
 from llm import DEFAULT_FALLBACK_MODELS, DEFAULT_MODEL, LLMError, generate
 from profiles import (MAX_TONES, apply_brief, apply_profile, clean_name, dump_profiles,
                       parse_profiles, profile_from_state)
-from prompt import (COPY_TYPES, LANGUAGES, REFINE_ACTIONS, REFINE_RELAX, TONES, Brief,
+from prompt import (COPY_TYPES, REFINE_ACTIONS, REFINE_RELAX, TONES, Brief,
                     build_prompt, build_refine_prompt, get_copy_type, length_hint,
                     parse_versions, refine_instruction, word_count)
 
@@ -391,7 +391,7 @@ with st.form("brief"):
         cta = (st.text_input("Exact call to action", key="cta", placeholder=PH["cta"])
                if ct.supports_cta else "")
         c1, c2 = st.columns(2)
-        language = c1.selectbox("Language", list(LANGUAGES), key="language")
+        language = "English"  # Language is always English
         lengths = list(ct.lengths)
         length = c2.selectbox(ct.length_label, lengths, key=f"{ct.key}_length",
                               format_func=lambda k: length_hint(ct, k))
@@ -644,7 +644,7 @@ if result:
     if uploads and len(uploads) > MAX_IMAGES:
         st.caption(f"Only the first {MAX_IMAGES} pictures are used.")
     want_voice = st.checkbox("Add a voiceover (free Microsoft voice)", value=True, key="video_voice")
-    voice_choices = voice_options(video_brief.language)
+    voice_choices = voice_options("English")
 
     vc1, vc2 = st.columns([2, 1])
     voice_label = vc1.selectbox(
@@ -719,10 +719,8 @@ if result:
                 st.warning(f"That is the most videos for one visit ({VIDEO_LIMIT}). Reload to start again.")
             else:
                 bar = st.progress(0.0, text="Starting")
-                converter = (urdu_converter(lambda s, u: ai(s, u, 0.2))
-                             if video_brief.language == "Roman Urdu" and want_voice else None)
                 try:
-                    made = make_video(video_request, transliterate=converter,
+                    made = make_video(video_request,
                                       progress=lambda f, m: bar.progress(min(f, 1.0), text=m))
                     video_bytes = made.path.read_bytes()
                     shutil.rmtree(made.path.parent, ignore_errors=True)

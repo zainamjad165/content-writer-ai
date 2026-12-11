@@ -149,7 +149,7 @@ def brief_lines(brief: Brief) -> list:
     lines.append(f"Offer: {val(brief.offer)}")
     if ct.supports_cta:
         lines.append(f"Call to action: {val(brief.cta)}")
-    lines += [f"Language: {val(brief.language)}", f"Length: {val(brief.length)}",
+    lines += [f"Length: {val(brief.length)}",
               f"Tone: {val(brief.tone)}", f"Platform: {val(brief.platform)}"]
     if ct.formats:
         lines.append(f"Shots they can film: {val(brief.shots)}")

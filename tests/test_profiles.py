@@ -39,12 +39,6 @@ def test_a_profile_is_read_from_and_written_to_the_form_state():
     assert target["product"] == "Steel bottle"                         # product-level fields are untouched
 
 
-def test_profiles_survive_a_round_trip_including_urdu():
-    profiles = {"Kurta shop": clean_profile(FULL), "اردو": clean_profile({"audience": "کیا آپ؟"})}
-    loaded, problems = parse_profiles(dump_profiles(profiles))
-    assert problems == [] and loaded == profiles
-
-
 def test_bad_files_give_a_message_and_never_an_exception():
     for data in (b"not json", b"[1, 2]", b'{"profiles": []}', b'{"version": 1}', b"\xff\xfe"):
         loaded, problems = parse_profiles(data)
@@ -67,7 +61,7 @@ def test_no_more_than_fifty_profiles_are_loaded():
 def a_brief(**kw):
     base = dict(product="Trail shoes", audience="Runners", qualities=["Grips wet rock", " ", "Light"],
                 pain_points=["Slipping"], offer="20% off", cta="Tap the link", avoid="cheap", extra="Navy",
-                language="English", length="30 seconds", tone="Funny", platform="TikTok",
+                length="30 seconds", tone="Funny", platform="TikTok",
                 copy_type="script", format="Shot-by-shot (timestamps)", shots="stream, rock")
     base.update(kw)
     return Brief(**base)
@@ -93,10 +87,9 @@ def test_caption_and_product_briefs_use_their_own_keys():
 
 
 def test_choices_that_no_longer_exist_are_left_out_instead_of_breaking_the_form():
-    state = brief_to_state(a_brief(length="45 minutes", platform="Carrier pigeon", tone="Sarcastic",
-                                   language="Klingon"))
+    state = brief_to_state(a_brief(length="45 minutes", platform="Carrier pigeon", tone="Sarcastic"))
     assert "script_length" not in state and "script_platform" not in state
-    assert state["tones"] == [TONES[0]] and state["language"] == "English"
+    assert state["tones"] == [TONES[0]]
 
 
 def test_apply_brief_writes_every_value():

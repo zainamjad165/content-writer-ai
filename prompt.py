@@ -13,19 +13,6 @@ EXAMPLES_DIR = BASE_DIR / "examples"
 
 VERSION_SEPARATOR = "===VERSION==="
 
-LANGUAGES = {
-    "English": "Write in simple, natural English.",
-    "Roman Urdu": (
-        "Write in Roman Urdu: Urdu written with English letters, the way people in "
-        "Pakistan speak and text. Natural and conversational, not a stiff translation. "
-        "Common English words (order, delivery, link) are fine."
-    ),
-    "Urdu (اردو)": (
-        "Write in Urdu using Urdu script. Natural Urdu, not a stiff translation. "
-        "Common English words (order, delivery) may stay in English."
-    ),
-}
-
 TONES = ["Friendly", "High-energy / punchy", "Professional", "Funny", "Luxury / premium",
          "Urgent / exciting", "Emotional"]
 
@@ -232,7 +219,6 @@ class Brief:
     audience: str
     qualities: list
     offer: str = ""
-    language: str = "English"
     length: str = ""
     tone: str = "Friendly"
     platform: str = ""
@@ -262,6 +248,7 @@ class Brief:
         if not self.qualities_clean:
             out.append("qualities")
         return out
+        # language is always English; no missing check needed
 
 
 def get_copy_type(key: str) -> CopyType:
@@ -314,7 +301,7 @@ def load_examples(directory: Path = EXAMPLES_DIR) -> list:
 
 
 def pick_examples(brief: Brief, examples: list, limit: int = 3) -> list:
-    """Same copy type (and output format) only; prefer the same language, then the same length."""
+    """Same copy type (and output format) only; prefer the same length."""
     ct = get_copy_type(brief.copy_type)
     fmt = resolve_format(ct, brief)
     first_format = next(iter(ct.formats), "")
@@ -325,9 +312,7 @@ def pick_examples(brief: Brief, examples: list, limit: int = 3) -> list:
     ]
 
     def score(ex: dict) -> int:
-        return (2 if ex.get("language") == brief.language else 0) + (
-            1 if ex.get("length") == brief.length else 0
-        )
+        return 1 if ex.get("length") == brief.length else 0
 
     return sorted(same_type, key=score, reverse=True)[:limit]
 
@@ -341,7 +326,7 @@ def _format_example(ex: dict) -> str:
     return (
         f"BRIEF: product={b.get('product', '')} | audience={b.get('audience', '')} | "
         f"qualities={quals} | offer={b.get('offer') or 'none'} | "
-        f"language={ex.get('language', '')} | length={ex.get('length', '')}{extras}\n"
+        f"length={ex.get('length', '')}{extras}\n"
         f"OUTPUT:\n{ex['script']}"
     )
 
@@ -364,7 +349,6 @@ def _brief_lines(brief: Brief, ct: CopyType, platform: str, length_text: str) ->
         *(["Problems it solves (use them for the hook: show the problem, don't just name it):",
            *[f"- {p}" for p in brief.pain_points_clean]] if brief.pain_points_clean else []),
         f"Offer: {brief.offer.strip() or 'none given - do not invent one; end with a call to action only'}",
-        f"Language: {brief.language}. {LANGUAGES.get(brief.language, '')}",
         f"Length: {length_text}",
         f"Tone: {brief.tone}" + (f". {TONE_GUIDE[brief.tone]}" if brief.tone in TONE_GUIDE else ""),
         f"Platform: {platform}",

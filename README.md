@@ -12,11 +12,9 @@ missing call to action.
 - Social captions for Instagram, Facebook, TikTok, LinkedIn
 - Facebook / Instagram and Google Search ad copy with character-limit checks
 - Product descriptions for websites, Daraz, Amazon and social shops
-- Short vertical MP4 videos from any approved script, with a free English, Roman Urdu or
-  Urdu voiceover (pick the voice and speed, and preview it before you build) and uploaded
-  or free stock footage
-
-Languages: English, Roman Urdu, Urdu.
+- Short vertical MP4 videos from any approved script, with a free English voiceover
+  (pick the voice and speed, and preview it before you build) and uploaded or free
+  stock footage
 
 ## The quality loop
 

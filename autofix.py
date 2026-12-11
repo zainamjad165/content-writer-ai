@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Callable
+from text_utils import tidy_text
 
 from checks import EMOJI_RE, run_checks
 from llm import LLMError
@@ -31,14 +32,6 @@ class AutoFixResult:
         return bool(self.original_problems) and not self.problems
 
 
-def _tidy(text: str) -> str:
-    lines = [line.rstrip() for line in text.splitlines()]
-    text = "\n".join(lines)
-    text = re.sub(r"[ \t]{2,}", " ", text)
-    text = re.sub(r"[ \t]+([,.;:!?])", r"\1", text)      # no gap left before punctuation
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
-
-
 def quick_fix(text: str, brief: Brief) -> str:
     """Fixes that need no AI: em dashes, and emojis / hashtags where they are not wanted."""
     ct = get_copy_type(brief.copy_type)
@@ -49,7 +42,7 @@ def quick_fix(text: str, brief: Brief) -> str:
         fixed = EMOJI_RE.sub("", fixed)
     if ct.key == "caption" and not brief.toggles.get("hashtags", ct.toggles["hashtags"].default):
         fixed = HASHTAG_RE.sub("", fixed)
-    return _tidy(fixed) if fixed != text else text
+    return tidy_text(fixed) if fixed != text else text
 
 
 def auto_fix_many(brief: Brief, texts: list, generate_fn: Callable[[str, str], str],

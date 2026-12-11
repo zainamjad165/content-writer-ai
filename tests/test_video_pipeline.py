@@ -10,7 +10,7 @@ import video_pipeline
 from media import info, make_clip, make_picture, make_tone
 from prompt import Brief
 from video_assets import AssetError
-from video_pipeline import MAX_IMAGES, VideoRequest, build_plan, make_video, urdu_converter
+from video_pipeline import MAX_IMAGES, VideoRequest, build_plan, make_video
 from video_render import RenderError, RenderResult
 
 # a short reel (6 seconds) so the real renders stay quick
@@ -162,35 +162,6 @@ def test_one_failed_voice_line_removes_the_voice_everywhere_so_it_is_never_half_
     assert [i["voice"] for i in captured["items"]] == [None, None, None] and "No voiceover" in result.notes[0]
 
 
-def test_roman_urdu_is_converted_and_read_with_the_urdu_voice(tmp_path, monkeypatch):
-    captured, spoken = stub_render(monkeypatch), []
-    text = "0-3s\nVISUAL: A street.\nVOICEOVER: Kya aap thak gaye hain?\nON-SCREEN TEXT: THAK GAYE?"
-    converter = lambda lines: ["کیا آپ تھک گئے ہیں؟"] * len(lines)
-    request = VideoRequest(text, brief(language="Roman Urdu"), voice=True, voice_gender="Male", captions=True)
-    make_video(request, tmp_path, tts=fake_voice(spoken), transliterate=converter)
-    assert spoken == [("کیا آپ تھک گئے ہیں؟", "ur-PK-AsadNeural")]
-    assert captured["items"][0]["caption"] == "Kya aap thak gaye hain?"        # captions stay readable Roman Urdu
-
-
-def test_roman_urdu_without_a_working_conversion_has_captions_but_no_voice(tmp_path, monkeypatch):
-    stub_render(monkeypatch)
-    spoken = []
-    text = "0-3s\nVISUAL: A street.\nVOICEOVER: Kya aap thak gaye hain?\nON-SCREEN TEXT: X"
-    for converter in (None, lambda lines: None):
-        result = make_video(VideoRequest(text, brief(language="Roman Urdu"), voice=True), tmp_path,
-                            tts=fake_voice(spoken), transliterate=converter)
-        assert "could not be converted to Urdu script" in result.notes[0]
-    assert spoken == []                                                        # Latin text is never sent to an Urdu voice
-
-
-def test_urdu_script_is_spoken_directly(tmp_path, monkeypatch):
-    stub_render(monkeypatch)
-    spoken = []
-    text = "0-3s\nVISUAL: Street.\nVOICEOVER: کیا آپ تھک گئے ہیں؟\nON-SCREEN TEXT: کیا؟"
-    make_video(VideoRequest(text, brief(language="Urdu (\u0627\u0631\u062f\u0648)"), voice=True), tmp_path, tts=fake_voice(spoken))
-    assert spoken[0][1] == "ur-PK-UzmaNeural"
-
-
 def test_a_stock_footage_problem_is_reported_once_and_falls_back_to_the_customers_pictures(tmp_path, media, monkeypatch):
     captured = stub_render(monkeypatch)
     session = PexelsSession(media["clip"], media["picture"], video_status=429)
@@ -249,10 +220,3 @@ def test_the_work_folder_is_created_when_none_is_given(monkeypatch):
     stub_render(monkeypatch)
     result = make_video(VideoRequest(SHORT, brief(), voice=False))
     assert result.path.exists()
-
-
-def test_the_urdu_converter_never_raises():
-    good = urdu_converter(lambda system, user: "1. ایک\n2. دو")
-    assert good(["Aik", "Do"]) == ["ایک", "دو"]
-    assert urdu_converter(lambda s, u: "1. ایک")(["Aik", "Do"]) is None            # a line is missing
-    assert urdu_converter(lambda s, u: (_ for _ in ()).throw(RuntimeError("limit")))(["Aik"]) is None

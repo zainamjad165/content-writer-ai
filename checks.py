@@ -7,6 +7,7 @@ every check passed.
 from __future__ import annotations
 
 import re
+from text_utils import SEGMENT_RE, TIMESTAMP_RE
 
 from prompt import SHOT_BY_SHOT, Brief, get_copy_type, limit_warnings, resolve_format
 
@@ -40,8 +41,6 @@ EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
 SENTENCE_END_RE = re.compile(r"[.!?؟۔]")
 LABEL_NUMBER_RE = re.compile(r"^\s*(HEADLINE|DESCRIPTION)\s*\d+\s*:", re.IGNORECASE | re.MULTILINE)
-SEGMENT_RE = re.compile(r"^\s*(\d+)\s*[-–—]\s*(\d+)\s*s\b", re.IGNORECASE | re.MULTILINE)
-TIMESTAMP_RE = re.compile(r"\b\d+\s*[-–—]\s*\d+\s*s(?:ec(?:onds?)?)?\b", re.IGNORECASE)
 PRICE_RE = re.compile(
     r"[$₨£€]\s?\d[\d,.]*|\brs\.?\s?\d[\d,.]*|\b\d[\d,.]*\s*(?:dollars|rupees|pkr|usd)\b",
     re.IGNORECASE)
@@ -230,24 +229,19 @@ def missing_qualities(text: str, brief: Brief) -> list:
     A quality with numbers counts as present when at least one of its numbers appears. A
     word-only quality counts as present when at least one of its main words appears (matched
     on the first 4 letters, so 'leak-proof' matches 'leaks'). The test is deliberately loose
-    so that a quality said in the customer's own words is not flagged. Word-only qualities
-    are not checked when the copy is not in English, because a translation would look
-    'missing' to this simple test."""
+    so that a quality said in the customer's own words is not flagged."""
     numeric_text = _numeric(text).lower()
     text_numbers = set(NUMBER_RE.findall(numeric_text))
     text_prefixes = {w[:4] for w in WORD_RE.findall(numeric_text)}
-    english = brief.language == "English"
     missing = []
     for quality in brief.qualities_clean:
         q = _numeric(quality).lower()
         numbers = NUMBER_RE.findall(q)
         if numbers:
             covered = any(n in text_numbers for n in numbers)
-        elif english:
+        else:
             words = [w for w in WORD_RE.findall(q) if len(w) >= 4]
             covered = not words or any(w[:4] in text_prefixes for w in words)
-        else:
-            covered = True
         if not covered:
             missing.append(quality if len(quality) <= 40 else quality[:37] + "...")
     return missing
@@ -278,7 +272,6 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
                 out.append(f"The opening question is {len(first.split())} words. Aim for 12 or fewer.")
         if EMOJI_RE.search(text):
             out.append("It contains emojis, but a voiceover script should be plain text.")
-    if brief.language == "English":
         opening = _opening(text, brief, platform).lower().lstrip(" \"'“‘([#")
         for phrase in CLICHE_OPENERS:
             if opening.startswith(phrase):
@@ -350,7 +343,7 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
         if digits:
             if not all(d in normalized for d in digits):
                 out.append(f"Your offer ('{offer}') seems to be missing.")
-        elif brief.language == "English" and words:
+        elif words:
             found = sum(1 for w in words if w in lowered)
             if found < len(words) / 2:
                 out.append(f"Your offer ('{offer}') seems to be missing.")

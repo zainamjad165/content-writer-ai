@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import video_assets as va
 from media import make_tone
 from video_assets import (AssetError, download, fetch_stock_photo, fetch_stock_video, media_duration,
-                          parse_urdu_lines, pick_video_file, synthesize, urdu_script_prompt, voice_for)
+                          pick_video_file, synthesize, voice_for)
 
 
 @pytest.fixture(autouse=True)
@@ -134,7 +134,6 @@ def test_downloads_are_size_limited_and_cleaned_up(tmp_path):
 
 def test_each_language_has_a_voice_and_unknown_ones_fall_back_to_english():
     assert voice_for("English", "Female") == "en-US-AriaNeural" and voice_for("English", "Male") == "en-US-GuyNeural"
-    assert voice_for("Roman Urdu", "Male") == "ur-PK-AsadNeural" and voice_for("Urdu (\u0627\u0631\u062f\u0648)") == "ur-PK-UzmaNeural"
     assert voice_for("Klingon", "Female") == "en-US-AriaNeural" and voice_for("English", "Robot") == "en-US-AriaNeural"
 
 
@@ -197,18 +196,3 @@ def test_the_length_of_a_sound_is_read_from_the_file(tmp_path):
     junk.write_text("not audio")
     with pytest.raises(AssetError, match="Could not read the length"):
         media_duration(junk, ffmpeg())
-
-
-def test_the_urdu_conversion_prompt_numbers_the_lines_and_protects_english_words():
-    system, user = urdu_script_prompt(["Kya aap thak gaye?", "Abhi order karein."])
-    assert user == "1. Kya aap thak gaye?\n2. Abhi order karein."
-    assert "Urdu script" in system and "exactly the same number of lines" in system and "brand names" in system
-
-
-def test_the_converted_lines_are_read_back_in_order_or_rejected():
-    good = "1. کیا آپ تھک گئے؟\n2) ابھی order کریں۔"
-    assert parse_urdu_lines(good, 2) == ["کیا آپ تھک گئے؟", "ابھی order کریں۔"]
-    assert parse_urdu_lines("2. دو\n1. ایک", 2) == ["ایک", "دو"]                  # order is restored
-    assert parse_urdu_lines("1. ایک", 2) is None                                  # a line is missing
-    assert parse_urdu_lines("here are your lines: none", 1) is None
-    assert parse_urdu_lines("1. ایک\n3. تین", 2) is None

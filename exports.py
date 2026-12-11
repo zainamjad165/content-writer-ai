@@ -41,7 +41,7 @@ def summary_lines(brief: Brief) -> list:
     if fmt:
         lines.append(f"Format: {fmt}")
     lines += [f"Product: {brief.product}", f"Audience: {brief.audience}", f"Tone: {brief.tone}",
-              f"Language: {brief.language}", f"Length: {brief.length}", f"Platform: {brief.platform}"]
+              f"Length: {brief.length}", f"Platform: {brief.platform}"]
     if brief.offer.strip():
         lines.append(f"Offer: {brief.offer.strip()}")
     return lines

@@ -25,22 +25,22 @@
     "note": "Starter example written as a placeholder. Replace with real expert scripts.",
     "type": "script",
     "format": "Voiceover only",
-    "language": "Roman Urdu",
+    "language": "English",
     "length": "30 seconds",
     "brief": {
-      "product": "Cotton summer kurta for men",
-      "audience": "Young men in Pakistan",
+      "product": "Cotton summer shirt for men",
+      "audience": "Men looking for cool summer wear",
       "qualities": [
         "Soft breathable cotton",
         "Does not shrink after wash",
         "Sizes S to XXL"
       ],
       "pain_points": [
-        "Kapray garmi mein chipak jate hain"
+        "Shirts stick to skin in the heat"
       ],
       "offer": "Cash on delivery available"
     },
-    "script": "Dopehar ki garmi mein kya aap ka kurta kamar se chipak jata hai? Ye cotton kurta itna halka aur naram hai ke poora din hawa guzarti rehti hai. Dhone ke baad bhi ye sikarta nahi, to size hamesha waisa hi rehta hai jaisa pehle din tha. S se XXL tak har size mojood hai, to apka naap zaroor mil jaye ga. Cash on delivery available hai, yani pehle dekhein phir payment karein. Abhi link par tap karein aur order karein."
+    "script": "Does your shirt cling to your back in the summer heat? This cotton shirt is so light and breathable that air flows through all day long. It doesn't shrink after washing, so the size stays exactly as it was on day one. Sizes S through XXL available, so you'll find your perfect fit. Cash on delivery available - check it out first, then pay. Tap the link and order yours today."
   },
   {
     "note": "Starter example written as a placeholder. Replace with real expert scripts.",

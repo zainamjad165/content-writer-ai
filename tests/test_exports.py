@@ -93,15 +93,3 @@ def test_word_export_has_headings_a_shot_table_and_paragraphs():
 def test_word_export_is_skipped_when_python_docx_is_missing(monkeypatch):
     monkeypatch.setitem(sys.modules, "docx", None)
     assert to_docx(items(), shot_brief()) is None
-
-
-def test_history_csv_keeps_urdu_and_opens_in_excel():
-    urdu = "\u06a9\u06cc\u0627 \u0622\u067e \u062a\u06be\u06a9 \u06af\u0626\u06d2 \u06c1\u06cc\u06ba\u061f"
-    history = [{"time": "2026-11-22T10:00:00", "brief": shot_brief(language="Urdu"), "text": urdu, "note": "Funny"},
-               {"time": "2026-11-22T10:05:00", "brief": shot_brief(), "text": SHOT, "note": ""}]
-    data = history_csv(history)
-    assert data.startswith(b"\xef\xbb\xbf")                           # BOM for Excel
-    rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
-    assert len(rows) == 2 and rows[0]["text"] == urdu and rows[0]["language"] == "Urdu"
-    assert rows[1]["type"] == "Video script" and rows[1]["format"] == "Shot-by-shot (timestamps)"
-    assert rows[1]["text"] == SHOT                                    # line breaks survive
