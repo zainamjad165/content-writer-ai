@@ -156,7 +156,78 @@ def WEBHOOK() -> str:
     return WEBHOOK_CONFIGURED if logging_on() else ""
 
 
-st.title("Content Writer AI", icon=":material/edit_note:")
+with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+    st.title("Content Writer AI", icon=":material/edit_note:")
+    dark_mode = st.toggle("Dark mode", key="dark_mode")
+
+palette = {
+    "background": "#0F172A" if dark_mode else "#FCFCFA",
+    "surface": "#1E293B" if dark_mode else "#F4F7F6",
+    "input": "#111827" if dark_mode else "#FFFFFF",
+    "text": "#F8FAFC" if dark_mode else "#172B2A",
+    "border": "#475569" if dark_mode else "#CBD5D1",
+    "muted": "#CBD5E1" if dark_mode else "#64748B",
+    "primary": "#0F766E",
+}
+st.html(f"""
+<style>
+  :root {{
+    color-scheme: {"dark" if dark_mode else "light"};
+    --st-background-color: {palette["background"]};
+    --st-secondary-background-color: {palette["surface"]};
+    --st-text-color: {palette["text"]};
+    --st-primary-color: {palette["primary"]};
+    --st-border-color: {palette["border"]};
+  }}
+  html, body, [data-testid="stAppViewContainer"], [data-testid="stMain"],
+  [data-testid="stHeader"] {{
+    background-color: {palette["background"]} !important;
+    color: {palette["text"]} !important;
+  }}
+  [data-testid="stSidebar"] {{
+    background-color: {palette["surface"]} !important;
+    color: {palette["text"]} !important;
+  }}
+  [data-testid="stAppViewContainer"] h1,
+  [data-testid="stAppViewContainer"] h2,
+  [data-testid="stAppViewContainer"] h3,
+  [data-testid="stAppViewContainer"] p,
+  [data-testid="stAppViewContainer"] label,
+  [data-testid="stSidebar"] h1,
+  [data-testid="stSidebar"] h2,
+  [data-testid="stSidebar"] h3,
+  [data-testid="stSidebar"] p,
+  [data-testid="stSidebar"] label {{
+    color: {palette["text"]};
+  }}
+  [data-testid="stTextInput"] input,
+  [data-testid="stTextArea"] textarea,
+  [data-testid="stSelectbox"] [role="combobox"],
+  [data-testid="stMultiSelect"] [role="combobox"],
+  [data-testid="stTextInputRootElement"],
+  [data-testid="stTextAreaRootElement"] {{
+    background-color: {palette["input"]} !important;
+    color: {palette["text"]} !important;
+    border-color: {palette["border"]} !important;
+  }}
+  [data-testid="stTextInput"] input::placeholder,
+  [data-testid="stTextArea"] textarea::placeholder {{
+    color: {palette["muted"]} !important;
+    opacity: 1;
+  }}
+  [data-testid="stAppViewContainer"] button {{
+    background-color: {palette["surface"]};
+    border-color: {palette["border"]};
+    color: {palette["text"]};
+  }}
+  [data-testid="stAppViewContainer"] button[kind="primary"] {{
+    background-color: {palette["primary"]};
+    border-color: {palette["primary"]};
+    color: #FFFFFF;
+  }}
+</style>
+""")
+
 st.caption("Choose a format, describe your product, and get ready-to-use content checked for "
            "platform limits and unsupported claims.")
 
@@ -256,8 +327,10 @@ captions = {
     "Ad copy": "Facebook, Instagram or Google Search",
     "Product description": "Website, Daraz, Amazon or shop",
 }
-chosen = st.radio("Step 1: Choose a format", labels, key="copy_type_label",
-                  captions=[captions.get(label, "") for label in labels])
+st.subheader("Step 1: Choose a format", icon=":material/tune:")
+chosen = st.radio("Choose a format", labels, key="copy_type_label",
+                  captions=[captions.get(label, "") for label in labels],
+                  label_visibility="collapsed")
 ct = get_copy_type(type_by_label[chosen])
 
 st.session_state.setdefault("tones", [TONES[0]])
