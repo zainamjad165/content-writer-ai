@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_the_privacy_page_discloses_what_the_tool_really_does():
     text = (ROOT / "PRIVACY.md").read_text(encoding="utf-8")
-    for needle in ("Google", "free tier", "developer", "browser", "Microsoft", "Pexels",
+    for needle in ("Google", "free tier", "developer", "current app session", "Microsoft", "Pexels",
                    "We don't sell your data", "not legal advice", "Children",
                    "opt in", "deletion"):
         assert needle in text, needle

@@ -132,9 +132,10 @@ def test_downloads_are_size_limited_and_cleaned_up(tmp_path):
         download("https://v/down", tmp_path / "d.mp4", s)
 
 
-def test_each_language_has_a_voice_and_unknown_ones_fall_back_to_english():
+def test_english_voices_are_selected_and_unknown_options_fall_back_to_english():
     assert voice_for("English", "Female") == "en-US-AriaNeural" and voice_for("English", "Male") == "en-US-GuyNeural"
-    assert voice_for("Klingon", "Female") == "en-US-AriaNeural" and voice_for("English", "Robot") == "en-US-AriaNeural"
+    assert voice_for("Unsupported", "Female") == "en-US-AriaNeural"
+    assert voice_for("English", "Unknown") == "en-US-AriaNeural"
 
 
 def test_a_voiceover_is_written_to_a_file(tmp_path):

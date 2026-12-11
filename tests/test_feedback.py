@@ -92,7 +92,7 @@ from prompt import Brief
 
 def a_brief(**kw):
     base = dict(product="Cotton kurta", audience="Young men", qualities=["Soft cotton", "Sizes S to XXL"],
-                pain_points=["Sticky shirts"], offer="Free delivery", language="Roman Urdu",
+                pain_points=["Sticky shirts"], offer="Free delivery", language="English",
                 length="30 seconds", tone="Friendly", platform="Instagram Reels", avoid="cheap",
                 extra="Available in navy", copy_type="script", format="Shot-by-shot (timestamps)",
                 shots="market walk", cta="Order today")

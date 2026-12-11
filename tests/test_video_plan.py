@@ -81,11 +81,6 @@ def test_plain_voiceover_is_split_into_sentences_spread_over_the_reel():
     assert segments[2].duration > segments[1].duration                  # longer sentences get more time
 
 
-def test_urdu_sentences_are_split_too():
-    text = "کیا آپ تھک گئے ہیں؟ یہ بوتل ٹھنڈی رہتی ہے۔ آج ہی آرڈر کریں۔"
-    assert len(plan_segments(text, brief(format="Voiceover only"))) == 3
-
-
 def test_a_very_long_script_is_capped():
     text = " ".join(f"Sentence number {i} is here." for i in range(40))
     assert len(plan_segments(text, brief(format="Voiceover only"))) == MAX_SEGMENTS

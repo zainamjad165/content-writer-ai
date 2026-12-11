@@ -3,7 +3,7 @@
 
 - The first line is the hook. Only it shows before "see more", so make it count.
 - One idea per caption. Keep paragraphs to 1-2 lines with line breaks for easy reading.
-- Sound like a person, not a brand brochure.
+- Sound like a person, not a company brochure.
 - Vary line length. Mix one short line with one slightly longer line. Use contractions where a person would.
 - End with one clear action (order, DM, comment, visit the link).
 - Hashtags only when requested: relevant and specific, on their own last line. No stuffing.

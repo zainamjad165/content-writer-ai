@@ -45,12 +45,6 @@ def test_script_hook_must_be_a_question():
     assert has(run_checks(GOOD_SCRIPT.replace("warm water?", "warm water."), brief()), "isn't a question")
 
 
-# Removed: test_urdu_question_mark_counts_as_a_question
-def test_long_hook_is_flagged():
-    text = "کیا آپ تھک گئے ہیں؟ " + "word " * 38
-    assert not has(run_checks(text, brief(language="Urdu (اردو)", offer="")), "isn't a question")
-
-
 def test_long_hook_is_flagged():
     long_hook = "Are you really still tired of all of the warm lukewarm water in your bag every single day? "
     assert has(run_checks(long_hook + "word " * 25, brief(offer="")), "opening question is")
@@ -180,7 +174,7 @@ def test_text_only_quality_needs_half_its_words():
     assert missing_qualities("Cold all day, with free delivery.", b) == ["Leak-proof lid", "Sweat-resistant"]
 
 
-def test_translated_copy_only_checks_numbers():
+def test_numeric_qualities_are_still_required():
     b = brief(qualities=["Leak-proof lid", "24 hours cold"], offer="")
     assert missing_qualities("This leak-proof lid bottle keeps cold for 24 hours", b) == []
     assert missing_qualities("The bottle stays closed, no leaks", b) == ["24 hours cold"]

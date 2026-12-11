@@ -10,24 +10,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import video_render as vr
 from media import bundled_ffmpeg, ffmpeg, frame, info, make_clip, make_picture, make_tone
-from video_render import (RenderError, card_png, has_arabic_script, prepare_image, render_video, shape_text,
-                          text_overlay_png, wrap_lines)
-
-URDU = "کیا آپ کی بوتل ٹھنڈی رہتی ہے؟"
+from video_render import RenderError, card_png, prepare_image, render_video, text_overlay_png, wrap_lines
 
 
-def test_urdu_is_recognised_and_reshaped_but_english_is_left_alone():
-    assert has_arabic_script(URDU) and not has_arabic_script("Hello 123")
-    assert shape_text("Hello") == "Hello"
-    shaped = shape_text(URDU)
-    assert shaped != URDU and len(shaped) >= len(URDU) - 3       # letters joined into connected forms
-
-
-def test_long_text_wraps_within_the_width_in_both_scripts():
+def test_long_text_wraps_within_the_width():
     lines = wrap_lines("This is a fairly long line of on screen text for a reel", 60, 400)
     assert len(lines) >= 2 and " ".join(lines) == "This is a fairly long line of on screen text for a reel"
-    urdu_lines = wrap_lines(URDU * 2, 60, 400)
-    assert len(urdu_lines) >= 2 and all(has_arabic_script(line) for line in urdu_lines)
+    repeated_lines = wrap_lines("This line should wrap when repeated. " * 3, 60, 400)
+    assert len(repeated_lines) >= 2 and all(len(line) <= 60 for line in repeated_lines)
     assert wrap_lines("", 60, 400) == []
 
 
@@ -46,8 +36,8 @@ def test_the_text_picture_is_transparent_with_text_in_the_right_places(tmp_path)
     assert alpha_rows(both) == [False, True, True]                  # big text in the middle, caption lower
     only_caption = text_overlay_png("", "A caption only", tmp_path / "cap.png")
     assert alpha_rows(only_caption) == [False, False, True]
-    urdu = text_overlay_png(URDU, "", tmp_path / "urdu.png")
-    assert alpha_rows(urdu) == [False, True, False]
+    only_title = text_overlay_png("WET ROCK TEST", "", tmp_path / "title.png")
+    assert alpha_rows(only_title) == [False, True, False]
 
 
 def test_very_long_text_still_fits_inside_the_frame(tmp_path):
@@ -91,7 +81,7 @@ def test_a_real_vertical_video_with_sound_is_made(tmp_path, label, exe):
     picture, clip, voice = make_picture(tmp_path / "p.jpg"), make_clip(tmp_path / "c.mp4"), make_tone(tmp_path / "v.mp3", 2.4)
     items = [
         {"duration": 3.0, "bg": "image", "bg_path": picture, "text": "WET ROCK TEST", "caption": "This rock ends most runs.", "voice": voice},
-        {"duration": 3.0, "bg": "video", "bg_path": clip, "text": URDU, "caption": "", "voice": None},
+        {"duration": 3.0, "bg": "video", "bg_path": clip, "text": "The sole grips wet rock.", "caption": "", "voice": None},
         {"duration": 2.0, "bg": "card", "bg_path": None, "text": "20% OFF", "caption": "Tap the link", "card_title": "Trail shoes", "voice": None},
     ]
     seen = []

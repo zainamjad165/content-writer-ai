@@ -19,8 +19,8 @@ to action and so on), the copy the AI writes, and, if you save one, your review.
   default, never resold, never published. If you do not opt in, nothing is sent to the
   developer's channel.
 
-**What we don't do.** We don't sell your data and there are no accounts. Saved brands and
-recent work stay in your browser; download the JSON backup to keep them.
+**What we don't do.** We don't sell your data and there are no accounts. Generated work
+stays in your current app session unless you choose to save a review.
 
 **Please don't enter** confidential client information, passwords or other people's
 personal data. Use general or made-up details if in doubt.

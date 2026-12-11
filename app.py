@@ -23,22 +23,13 @@ from video_plan import SOURCE_CHOICES
 from video_assets import AssetError, synthesize, voice_options
 from video_render import RenderError
 from llm import DEFAULT_FALLBACK_MODELS, DEFAULT_MODEL, LLMError, generate
-from profiles import (MAX_TONES, apply_brief, apply_profile, clean_name, dump_profiles,
-                      parse_profiles, profile_from_state)
+from brief_state import apply_brief
 from prompt import (COPY_TYPES, REFINE_ACTIONS, REFINE_RELAX, TONES, Brief,
                     build_prompt, build_refine_prompt, get_copy_type, length_hint,
                     parse_versions, refine_instruction, word_count)
 
-try:
-    from local_store import load_saved, persist_saved
-except Exception:                       # persistence is optional; never block the app
-    def load_saved() -> dict:
-        return {}
-
-    def persist_saved(data: dict) -> None:
-        return None
-
 BASE_DIR = Path(__file__).parent
+MAX_TONES = 4
 
 # Every placeholder describes ONE example product so a new user sees how a brief fits together.
 PH = {
@@ -165,18 +156,6 @@ def WEBHOOK() -> str:
     return WEBHOOK_CONFIGURED if logging_on() else ""
 
 
-# One-time hydrate of saved brands and recent projects from the browser.
-if "profiles" not in st.session_state:
-    saved = load_saved() or {}
-    st.session_state["profiles"] = saved.get("profiles", {}) if isinstance(saved, dict) else {}
-    st.session_state.setdefault("recent", saved.get("recent", []) if isinstance(saved, dict) else [])
-
-
-def save_everything() -> None:
-    persist_saved({"profiles": st.session_state.get("profiles", {}),
-                   "recent": st.session_state.get("recent", [])[-20:]})
-
-
 st.title("Content Writer AI", icon=":material/edit_note:")
 st.caption("Choose a format, describe your product, and get ready-to-use content checked for "
            "platform limits and unsupported claims.")
@@ -205,28 +184,6 @@ with st.sidebar:
     if WEBHOOK_CONFIGURED:
         st.checkbox("Help improve the tool by sharing my brief and result with the developer",
                     value=False, key="share_consent")
-    st.divider()
-    st.subheader("Saved brands")
-    profiles = st.session_state.setdefault("profiles", {})
-    st.caption("A brand remembers audience, language, tones, offer, call to action and words to "
-               "avoid. Saved in this browser; download to keep a copy.")
-    st.selectbox("Choose a brand", [""] + sorted(profiles), key="profile_pick",
-                 format_func=lambda name: name or "Choose a brand")
-    pc1, pc2 = st.columns(2)
-    pc1.button("Apply", key="apply_profile", on_click=lambda: use_profile())
-    pc2.button("Delete", key="delete_profile", on_click=lambda: delete_profile())
-    if profiles:
-        st.download_button("⬇️ Backup brands (JSON)", dump_profiles(profiles), "brands.json",
-                           "application/json", key="dl_profiles")
-    upload = st.file_uploader("Restore brands from a file", type="json", key="profile_upload")
-    if upload is not None and st.session_state.get("profile_upload_seen") != (upload.name, upload.size):
-        loaded, problems = parse_profiles(upload.getvalue())
-        st.session_state["profile_upload_seen"] = (upload.name, upload.size)
-        profiles.update(loaded)
-        save_everything()
-        msg = f"Loaded {len(loaded)} brand(s)." + ("" if not problems else " " + " ".join(problems))
-        st.session_state["profile_msg"] = ("success" if loaded else "warning", msg)
-        st.rerun()
 
 
 def ai(system: str, user: str, temperature: float) -> str:
@@ -266,42 +223,6 @@ def remember(item: dict) -> None:
     history.append({"time": datetime.now().isoformat(timespec="seconds"), "brief": item["brief"],
                     "text": item["text"], "note": item.get("note", "")})
     del history[:-50]
-    recent = st.session_state.setdefault("recent", [])
-    recent.append({"time": history[-1]["time"], "product": item["brief"].product[:60],
-                   "copy_type": item["brief"].copy_type, "text": item["text"][:4000]})
-    del recent[:-20]
-    save_everything()
-
-
-def save_profile() -> None:
-    name = clean_name(st.session_state.get("profile_name", ""))
-    profiles = st.session_state.setdefault("profiles", {})
-    if not name:
-        st.session_state["profile_msg"] = ("warning", "Type a name for the brand first.")
-    elif name not in profiles and len(profiles) >= 50:
-        st.session_state["profile_msg"] = ("warning", "That is the most brands you can keep (50).")
-    else:
-        profiles[name] = profile_from_state(st.session_state)
-        save_everything()
-        st.session_state["profile_msg"] = ("success", f"Saved the brand '{name}'.")
-
-
-def use_profile() -> None:
-    name = st.session_state.get("profile_pick", "")
-    profile = st.session_state.get("profiles", {}).get(name)
-    if profile:
-        apply_profile(st.session_state, profile)
-        st.session_state["profile_msg"] = ("success", f"Applied '{name}'.")
-    else:
-        st.session_state["profile_msg"] = ("warning", "Choose a brand first.")
-
-
-def delete_profile() -> None:
-    name = st.session_state.get("profile_pick", "")
-    if st.session_state.get("profiles", {}).pop(name, None) is not None:
-        save_everything()
-        st.session_state["profile_msg"] = ("success", f"Deleted '{name}'.")
-    st.session_state["profile_pick"] = ""
 
 
 def reuse_brief(position: int) -> None:
@@ -326,10 +247,6 @@ def switch_type(new_label: str) -> None:
     st.session_state.pop("result", None)
 
 
-_profile_message = st.session_state.pop("profile_msg", None)
-if _profile_message:
-    st.toast(_profile_message[1])
-
 # ---------- Step 1: what do you want to create ----------
 type_by_label = {ct.label: key for key, ct in COPY_TYPES.items()}
 labels = list(type_by_label)
@@ -349,17 +266,8 @@ for _key, _toggle in ct.toggles.items():
     st.session_state.setdefault(f"{ct.key}_{_key}", _toggle.default)
 
 # ---------- Start faster ----------
-with st.expander("Quick start: use an example or saved brand", icon=":material/bolt:"):
-    sc1, sc2 = st.columns(2)
-    sc1.button(f"Load a {ct.noun} example", key="load_example",
-               on_click=load_example, args=(chosen,), use_container_width=True)
-    picked_brand = sc2.selectbox("Use a saved brand", [""] + sorted(st.session_state.get("profiles", {})),
-                                 key="quick_brand", format_func=lambda n: n or "Choose a brand")
-    if picked_brand:
-        sc2.button("Apply this brand", key="apply_quick_brand",
-                   on_click=lambda: apply_profile(
-                       st.session_state, st.session_state["profiles"][picked_brand]),
-                   use_container_width=True)
+st.button(f"Load a {ct.noun} example", key="load_example",
+          on_click=load_example, args=(chosen,), icon=":material/bolt:")
 
 # ---------- The form ----------
 with st.form("brief"):
@@ -402,9 +310,6 @@ with st.form("brief"):
 
     submitted = st.form_submit_button(f"Create {ct.noun}", type="primary",
                                       use_container_width=True, key="submit")
-    with st.expander("Save these details as a brand"):
-        st.text_input("Brand name", key="profile_name", placeholder="e.g. Kurta shop")
-        st.form_submit_button("Save brand", on_click=save_profile, key="save_profile")
 
 # Defaults for optional fields when the expander was never opened this run.
 offer = st.session_state.get("offer", "")
@@ -588,13 +493,6 @@ if result:
     for col, lab in zip(st.columns(len(other_types)), other_types):
         col.button(f"Make a {get_copy_type(type_by_label[lab]).noun}", key=f"switch_{lab}",
                    on_click=switch_type, args=(lab,), use_container_width=True)
-
-    # Save brand after a result.
-    with st.expander("Save this as a brand for next time"):
-        st.text_input("Brand name", key="profile_name_after", placeholder="e.g. Kurta shop")
-        st.button("Save brand", key="save_after", on_click=lambda: (
-            st.session_state.__setitem__("profile_name", st.session_state.get("profile_name_after", "")),
-            save_profile()))
 
     st.divider()
     st.caption("Download these results")
