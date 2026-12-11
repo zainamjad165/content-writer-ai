@@ -219,6 +219,7 @@ class Brief:
     audience: str
     qualities: list
     offer: str = ""
+    language: str = "English"
     length: str = ""
     tone: str = "Friendly"
     platform: str = ""

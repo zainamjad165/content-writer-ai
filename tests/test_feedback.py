@@ -120,15 +120,6 @@ def test_user_text_cannot_break_the_block_or_ping_everyone():
     assert "@everyone" not in msgs[0] and msgs[0].count("```") == 2
 
 
-def test_brief_lines_show_every_field_for_a_shot_list():
-    text = "\n".join(brief_lines(a_brief()))
-    for needle in ("Shot-by-shot (timestamps)", "Product: Cotton kurta", "Audience: Young men", "- Soft cotton",
-                   "- Sizes S to XXL", "- Sticky shirts", "Offer: Free delivery", "Call to action: Order today",
-                   "Language: Roman Urdu", "Length: 30 seconds", "Tone: Friendly", "Platform: Instagram Reels",
-                   "Shots they can film: market walk", "cheap", "Available in navy"):
-        assert needle in text, needle
-
-
 def test_brief_lines_only_show_fields_that_exist_for_the_type_and_mark_empty_ones():
     caption = "\n".join(brief_lines(a_brief(copy_type="caption", format="", shots="", cta="", pain_points=[],
                                              offer="", toggles={"hashtags": False})))

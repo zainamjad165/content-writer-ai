@@ -133,22 +133,7 @@ def get_setting(name: str, default: str = "") -> str:
 # ---------- app ----------
 load_dotenv()
 FEEDBACK_FILE = Path(get_setting("FEEDBACK_FILE", str(BASE_DIR / "feedback" / "feedback.csv")))
-st.set_page_config(page_title="Content Writer AI", page_icon="\U0001F4DD", layout="centered")
-
-st.markdown(
-    """
-    <style>
-      .stButton>button[kind="primary"], .stFormSubmitButton>button {
-        background-color: #14B8A6; border-color: #14B8A6;
-      }
-      .cw-badge-ok   { background:#ECFDF5; color:#047857; padding:4px 10px;
-                       border-radius:999px; font-size:0.8rem; font-weight:600; }
-      .cw-badge-warn { background:#FFFBEB; color:#B45309; padding:4px 10px;
-                       border-radius:999px; font-size:0.8rem; font-weight:600; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+st.set_page_config(page_title="Content Writer AI", page_icon=":material/edit_note:", layout="centered")
 
 
 def password_gate() -> None:
@@ -192,9 +177,9 @@ def save_everything() -> None:
                    "recent": st.session_state.get("recent", [])[-20:]})
 
 
-st.title("Content Writer AI")
-st.caption("Describe your product. Get checked scripts, ads, captions, product copy or short "
-           "videos, with platform limits and unsupported claims caught before you paste.")
+st.title("Content Writer AI", icon=":material/edit_note:")
+st.caption("Choose a format, describe your product, and get ready-to-use content checked for "
+           "platform limits and unsupported claims.")
 
 CREATIVITY = 0.8
 
@@ -354,7 +339,7 @@ captions = {
     "Ad copy": "Facebook, Instagram or Google Search",
     "Product description": "Website, Daraz, Amazon or shop",
 }
-chosen = st.radio("What do you want to create?", labels, key="copy_type_label",
+chosen = st.radio("Step 1: Choose a format", labels, key="copy_type_label",
                   captions=[captions.get(label, "") for label in labels])
 ct = get_copy_type(type_by_label[chosen])
 
@@ -364,7 +349,7 @@ for _key, _toggle in ct.toggles.items():
     st.session_state.setdefault(f"{ct.key}_{_key}", _toggle.default)
 
 # ---------- Start faster ----------
-with st.expander("Start faster: load an example or a saved brand"):
+with st.expander("Quick start: use an example or saved brand", icon=":material/bolt:"):
     sc1, sc2 = st.columns(2)
     sc1.button(f"Load a {ct.noun} example", key="load_example",
                on_click=load_example, args=(chosen,), use_container_width=True)
@@ -378,27 +363,26 @@ with st.expander("Start faster: load an example or a saved brand"):
 
 # ---------- The form ----------
 with st.form("brief"):
-    st.markdown("**The essentials**")
+    st.subheader("Step 2: Tell us about your product", icon=":material/edit_note:")
+    st.caption("Start with these three essentials. Add optional details if they will help.")
     product = st.text_input("What are you promoting?*", key="product", placeholder=PH["product"])
     audience = st.text_input("Who is it for?*", key="audience", placeholder=PH["audience"])
     qualities = st.text_area("Main benefits* (one per line, 2-4 works best; all are used)",
                              key="qualities", placeholder=PH["qualities"])
 
-    with st.expander("Add more details (optional, improves the result)"):
+    with st.expander("More details (optional)", icon=":material/tune:"):
         offer = st.text_input("Offer or discount", key="offer", placeholder=PH["offer"])
         pain_points = st.text_area("Problems it solves (one per line)", key="pain_points",
                                    placeholder=PH["pain_points"])
         cta = (st.text_input("Exact call to action", key="cta", placeholder=PH["cta"])
                if ct.supports_cta else "")
-        c1, c2 = st.columns(2)
-        language = "English"  # Language is always English
         lengths = list(ct.lengths)
-        length = c2.selectbox(ct.length_label, lengths, key=f"{ct.key}_length",
-                              format_func=lambda k: length_hint(ct, k))
-        c3, c4 = st.columns(2)
-        tones = c3.multiselect("Tone (one or more)", TONES, max_selections=MAX_TONES, key="tones",
+        length_col, platform_col = st.columns(2)
+        length = length_col.selectbox(ct.length_label, lengths, key=f"{ct.key}_length",
+                                      format_func=lambda k: length_hint(ct, k))
+        platform = platform_col.selectbox("Platform", ct.platforms, key=f"{ct.key}_platform")
+        tones = st.multiselect("Tone (one or more)", TONES, max_selections=MAX_TONES, key="tones",
                                help=f"Pick up to {MAX_TONES}. Each tone is its own version.")
-        platform = c4.selectbox("Platform", ct.platforms, key=f"{ct.key}_platform")
         fmt_choice, shots = "", ""
         if ct.formats:
             fmt_choice = st.selectbox("Format", list(ct.formats), key=f"{ct.key}_format",
@@ -416,7 +400,7 @@ with st.form("brief"):
         extra = st.text_area("Extra details or specs (used only if there is space)", key="extra",
                              placeholder=PH["extra"])
 
-    submitted = st.form_submit_button(f"Create my {ct.noun}", type="primary",
+    submitted = st.form_submit_button(f"Create {ct.noun}", type="primary",
                                       use_container_width=True, key="submit")
     with st.expander("Save these details as a brand"):
         st.text_input("Brand name", key="profile_name", placeholder="e.g. Kurta shop")
@@ -512,11 +496,9 @@ if result:
         unit = "spoken words" if is_shot_list(vbrief) else "words"
         relax = item.get("relax", "")
         problems = run_checks(copy, vbrief, relax)
-        badge = ('<span class="cw-badge-ok">Ready to use</span>' if not problems
-                 else '<span class="cw-badge-warn">Needs review</span>')
-        st.markdown(f"**Version {n}**{note} &nbsp; {badge} &nbsp; "
-                    f"<span style='color:#64748B'>{word_count(spoken)} {unit} · "
-                    f"{len(copy)} characters</span>", unsafe_allow_html=True)
+        st.markdown(f"**Version {n}**{note}")
+        status = "Ready to use" if not problems else "Needs review"
+        st.caption(f"{status} · {word_count(spoken)} {unit} · {len(copy)} characters")
         st.code(copy, language=None, wrap_lines=True)
 
         if problems:
