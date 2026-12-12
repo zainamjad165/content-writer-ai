@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from prompt import Brief
 from video_plan import (MAX_SEGMENTS, MAX_TOTAL_SECONDS, Segment, assign_sources, classify, final_durations,
-                        plan_segments, product_tokens, stem, stock_query, target_seconds)
+                        plan_segments, product_tokens, stem, target_seconds)
 
 SHOT = """0-3s
 VISUAL: Runner slams a shoe on a wet rock in a stream.
@@ -86,13 +86,6 @@ def test_a_very_long_script_is_capped():
     assert len(plan_segments(text, brief(format="Voiceover only"))) == MAX_SEGMENTS
 
 
-def test_stock_search_words_come_from_the_camera_direction():
-    assert stock_query("Close-up of a runner slamming a shoe on a wet rock", "") == "runner slamming shoe wet"
-    assert stock_query("Slow motion shot of the camera", "steel bottle") == "steel bottle"
-    assert stock_query("", "") == "lifestyle"
-    assert stock_query("runner runner runner jumps", "") == "runner jumps"          # no repeats
-
-
 def segs():
     return plan_segments(SHOT, brief())
 
@@ -101,34 +94,18 @@ def types(sources):
     return [s["type"] for s in sources]
 
 
-def test_with_pictures_and_a_stock_key_products_use_pictures_and_scenes_use_stock():
-    sources = assign_sources(segs(), "Trail running shoes", n_images=2, has_stock_key=True)
-    assert types(sources) == ["image", "image", "stock_video", "image"]
-    assert [s["image_index"] for s in sources if s["type"] == "image"] == [0, 1, 0]      # cycles
-    assert "hill" in sources[2]["query"] or "runner" in sources[2]["query"]
-
-
-def test_without_pictures_the_product_is_never_replaced_by_a_stock_photo_unless_asked():
-    sources = assign_sources(segs(), "Trail running shoes", n_images=0, has_stock_key=True)
-    assert types(sources) == ["card", "card", "stock_video", "card"]
-    asked = assign_sources(segs(), "Trail running shoes", 0, True, allow_similar_photo=True)
-    assert types(asked) == ["stock_photo", "stock_photo", "stock_video", "stock_photo"]
-    assert asked[0]["query"] == "Trail running shoes"
-    no_key = assign_sources(segs(), "Trail running shoes", 0, False, allow_similar_photo=True)
-    assert set(types(no_key)) == {"card"}                                                  # needs the key too
-
-
-def test_without_a_stock_key_scenes_use_the_customers_pictures_or_cards():
-    assert types(assign_sources(segs(), "x", n_images=1, has_stock_key=False)) == ["image"] * 4
-    assert set(types(assign_sources(segs(), "x", n_images=0, has_stock_key=False))) == {"card"}
+def test_auto_sources_use_uploaded_pictures_or_text_cards():
+    sources = assign_sources(segs(), n_images=2)
+    assert types(sources) == ["image"] * 4
+    assert [s["image_index"] for s in sources] == [0, 1, 0, 1]
+    assert set(types(assign_sources(segs(), n_images=0))) == {"card"}
 
 
 def test_the_person_can_override_any_segment():
-    overrides = {0: "Text card", 1: "Stock video", 2: "My product image", 3: "Auto"}
-    sources = assign_sources(segs(), "Trail running shoes", 1, True, overrides=overrides)
-    assert types(sources) == ["card", "stock_video", "image", "image"]
-    # impossible choices degrade to a card instead of failing
-    assert types(assign_sources(segs(), "x", 0, False, overrides={0: "My product image", 1: "Stock video"}))[:2] == ["card", "card"]
+    overrides = {0: "Text card", 1: "My product image", 2: "Text card", 3: "Auto"}
+    sources = assign_sources(segs(), 1, overrides=overrides)
+    assert types(sources) == ["card", "image", "card", "image"]
+    assert types(assign_sources(segs(), 0, overrides={0: "My product image"}))[0] == "card"
 
 
 def test_segments_are_stretched_when_the_voice_is_longer_but_never_shortened():

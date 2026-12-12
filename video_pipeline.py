@@ -1,7 +1,4 @@
-"""From a finished script to a finished video, using only free tools.
-
-Every outside step (voice, stock footage, Urdu conversion) can fail. When one does, the video is still
-made without it and the reason goes into `notes` so the person is told, never left with an error."""
+"""From a finished script to a video, using uploaded pictures or text cards."""
 from __future__ import annotations
 
 import shutil
@@ -11,8 +8,7 @@ from pathlib import Path
 
 from prompt import Brief
 from text_utils import tidy_text
-from video_assets import (AssetError, fetch_stock_photo, fetch_stock_video, media_duration,
-                          synthesize, voice_for)
+from video_assets import AssetError, media_duration, synthesize, voice_for
 from video_plan import assign_sources, final_durations, plan_segments
 from video_render import RenderError, default_ffmpeg, render_video
 
@@ -27,8 +23,6 @@ class VideoRequest:
     voice: bool = True
     voice_gender: str = "Female"
     captions: bool = True
-    stock_key: str = ""
-    allow_similar_photo: bool = False
     overrides: dict = field(default_factory=dict)       # segment index -> "My product image" etc.
     voice_name: str = ""                                # explicit Edge voice; blank keeps old default
     voice_rate: str = "+0%"                             # speed passed to edge-tts
@@ -38,27 +32,20 @@ class VideoRequest:
 class VideoResult:
     path: Path
     seconds: float
-    credits: list
     notes: list
     plan: list
 
 
 def describe_source(source: dict) -> str:
-    kind = source["type"]
-    if kind == "image":
+    if source["type"] == "image":
         return f"Your product image {source['image_index'] + 1}"
-    if kind == "stock_video":
-        return f"Stock video: \u201c{source['query']}\u201d"
-    if kind == "stock_photo":
-        return f"Stock photo of a similar product: \u201c{source['query']}\u201d (not your product)"
     return "Text card"
 
 
 def build_plan(request: VideoRequest) -> list:
     """What the video will contain, without making anything. Used to show the plan first."""
     segments = plan_segments(request.text, request.brief)
-    sources = assign_sources(segments, request.brief.product, len(request.images[:MAX_IMAGES]),
-                             bool(request.stock_key), request.allow_similar_photo, request.overrides)
+    sources = assign_sources(segments, len(request.images[:MAX_IMAGES]), request.overrides)
     return [{"index": i, "time": f"{s.start:g}-{s.end:g}s", "visual": s.visual, "voiceover": s.voiceover,
              "on_screen": s.on_screen, "kind": s.kind, "source": describe_source(src)}
             for i, (s, src) in enumerate(zip(segments, sources))]
@@ -71,56 +58,37 @@ def _texts(segment, captions: bool) -> tuple:
     return "", (segment.voiceover if captions else "")
 
 
-def _resolve_segment_source(segment, source, i: int, brief: Brief, durations: list,
-                            images: list, paths: list, stock_down: bool, request, session, workdir: Path,
-                            used_ids: set, notes: list, credits: list) -> tuple:
+def _resolve_segment_source(segment, source, brief: Brief, duration: float,
+                            paths: list, captions: bool) -> dict:
     bg, bg_path = "card", None
-    kind = source["type"]
-    new_stock_down = stock_down
-    if kind == "image":
+    if source["type"] == "image":
         bg, bg_path = "image", paths[source["image_index"]]
-    elif kind in ("stock_video", "stock_photo") and not stock_down:
-        try:
-            fetch = fetch_stock_video if kind == "stock_video" else fetch_stock_photo
-            found = fetch(source["query"], request.stock_key, workdir, used_ids, session)
-            if found:
-                bg, bg_path = ("video" if kind == "stock_video" else "image"), found.path
-                credits.append(found.credit)
-            else:
-                notes.append(f"No stock footage found for \u201c{source['query']}\u201d (part {i + 1}).")
-        except AssetError as error:
-            new_stock_down = True
-            notes.append(f"Stock footage stopped: {error}")
-    if bg == "card" and kind in ("stock_video", "stock_photo") and paths:
-        bg, bg_path = "image", paths[i % len(paths)]
-    text, caption = _texts(segment, request.captions)
-    item = {"duration": durations[i], "bg": bg, "bg_path": bg_path, "text": text, "caption": caption,
+    text, caption = _texts(segment, captions)
+    return {"duration": duration, "bg": bg, "bg_path": bg_path, "text": text, "caption": caption,
             "voice": None, "card_title": brief.product}
-    return item, new_stock_down
 
 
-def make_video(request: VideoRequest, workdir: Path | None = None, *, session=None, tts=None,
+def make_video(request: VideoRequest, workdir: Path | None = None, *, tts=None,
                ffmpeg_exe=None, progress=None) -> VideoResult:
     owns_workdir = workdir is None
     workdir = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="video_"))
     workdir.mkdir(parents=True, exist_ok=True)
     try:
-        return _make_video(request, workdir, session, tts, ffmpeg_exe, progress)
+        return _make_video(request, workdir, tts, ffmpeg_exe, progress)
     except Exception:
         if owns_workdir:                      # nothing is left behind when it fails
             shutil.rmtree(workdir, ignore_errors=True)
         raise
 
 
-def _make_video(request, workdir, session, tts, ffmpeg_exe, progress) -> VideoResult:
+def _make_video(request, workdir, tts, ffmpeg_exe, progress) -> VideoResult:
     exe = ffmpeg_exe or default_ffmpeg()
     brief, images = request.brief, request.images[:MAX_IMAGES]
     segments = plan_segments(request.text, brief)
     if not segments:
         raise RenderError("The script has nothing to turn into a video.")
-    sources = assign_sources(segments, brief.product, len(images), bool(request.stock_key),
-                             request.allow_similar_photo, request.overrides)
-    notes, credits = [], []
+    sources = assign_sources(segments, len(images), request.overrides)
+    notes = []
     say = progress or (lambda fraction, message: None)
 
     # ---- 1. voiceover (all or nothing, so the sound is never half there)
@@ -151,18 +119,16 @@ def _make_video(request, workdir, session, tts, ffmpeg_exe, progress) -> VideoRe
         fit_to_audio=voiceover_only,
     )
 
-    # ---- 2. pictures and footage (each one falls back to something simpler)
-    say(0.2, "Collecting pictures and footage")
+    # ---- 2. pictures and text cards
+    say(0.2, "Preparing pictures and cards")
     paths = []
     for i, data in enumerate(images):
         paths.append(workdir / f"upload_{i}.bin")
         paths[-1].write_bytes(data)
-    used_ids, stock_down = set(), False
     items = []
     for i, (segment, source) in enumerate(zip(segments, sources)):
-        item, stock_down = _resolve_segment_source(
-            segment, source, i, brief, durations, images, paths, stock_down,
-            request, session, workdir, used_ids, notes, credits
+        item = _resolve_segment_source(
+            segment, source, brief, durations[i], paths, request.captions
         )
         item["voice"] = voices[i]
         items.append(item)
@@ -172,4 +138,4 @@ def _make_video(request, workdir, session, tts, ffmpeg_exe, progress) -> VideoRe
                           progress=lambda f, m: say(0.35 + 0.65 * f, m))
     plan = [{"time": f"{s.start:g}-{s.end:g}s", "source": describe_source(src), "seconds": durations[i]}
             for i, (s, src) in enumerate(zip(segments, sources))]
-    return VideoResult(result.path, result.seconds, sorted(set(credits)), notes, plan)
+    return VideoResult(result.path, result.seconds, notes, plan)

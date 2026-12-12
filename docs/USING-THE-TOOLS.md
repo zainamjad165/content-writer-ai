@@ -41,4 +41,4 @@ Then open the **Actions** tab on GitHub. A green tick means the tests passed. De
 See `docs/blind-test-guide.md`.
 
 ## 6. Making videos
-See `docs/MAKING-VIDEOS.md`. It needs no setup to try, and a free Pexels key adds stock footage.
+See `docs/MAKING-VIDEOS.md`. Add your own pictures if you want them in the video; no extra setup is needed.

@@ -1,52 +1,41 @@
-# Making videos (free)
+# Making videos
 
-The app turns a finished script into a **vertical 720 x 1280 MP4** (Reels, Shorts, TikTok). It uses only free tools.
+The app turns a finished script into a vertical 720 x 1280 MP4 for Reels, Shorts and TikTok. It uses uploaded product pictures when provided, or text cards when no pictures are available.
 
 ## What goes into a video
-| Part | Where it comes from | Cost |
-|---|---|---|
-| Joining and drawing the video | ffmpeg (inside the `imageio-ffmpeg` package) and Pillow | free |
-| The customer's product pictures (optional) | uploaded in the app, shown with a slow zoom | free |
-| Stock footage for lifestyle scenes (optional) | Pexels, with a free API key | free |
-| The voice | Microsoft's free Edge voices through `edge-tts` (English) | free |
-| On-screen text and captions | drawn by the app, with bundled fonts (English) | free |
 
-Each part of the script becomes one part of the video. A shot list uses its timestamps, its on-screen text and its voiceover. A plain voiceover script is split into sentences, shown as captions. With a voiceover, each sentence stays on screen exactly as long as it is spoken plus a short pause, so the video follows the real narration (a "30 seconds" script may come out at 26 or 31 seconds) and captions stay in sync. Without a voiceover, the sentences are spread over the reel length you picked.
+| Part | Where it comes from |
+|---|---|
+| Video assembly | ffmpeg and Pillow |
+| Pictures | Your uploads, or text cards |
+| Voiceover | Microsoft's Edge voices through `edge-tts` (English, optional) |
+| On-screen text and captions | Drawn by the app with bundled fonts |
 
-## What each part shows
-- **Scenes about the product itself** (the visual mentions the product, or it is the last part): your pictures, or a colour card with the product name if you uploaded none.
-- **Lifestyle scenes** (a runner, a street, a gym): free stock footage if the Pexels key is set; otherwise your pictures; otherwise a colour card.
-- You can change any part in **What the video will show**.
-- **A stock photo of a "similar product"** is off by default. Switch it on only for scenes where nobody could think it is your product. Showing a different product as yours can mislead customers and break advertising rules.
+A shot list uses its timestamps, on-screen text and voiceover. A plain voiceover script is split into sentences and shown as captions. With voiceover, each sentence stays on screen as long as it is spoken plus a short pause. Without voiceover, the sentences are spread over the selected video length.
 
-## One-time setup (for stock footage)
-1. Make a free account at pexels.com and get an API key from pexels.com/api.
-2. Add it as a secret named `PEXELS_API_KEY`:
-   - on Streamlit: App, Settings, Secrets, add `PEXELS_API_KEY = "your-key"`
-   - on your computer: add `PEXELS_API_KEY=your-key` to `.env`
-3. Without the key the app still works. It just uses pictures and colour cards.
+## Pictures and text cards
 
-Pexels' free limits (as published) are 200 requests an hour and 20,000 a month. The app remembers searches for an hour, so a video normally needs only a few requests.
+- Upload up to six product pictures to use them throughout the video.
+- Choose **What the video will show** to use an uploaded picture or a text card for each part.
+- If you do not upload pictures, the app creates clean text cards using your product name.
 
 ## Using it
+
 1. Write a script as usual.
-2. Open **Make a video from this script**, choose the version, and upload product pictures if you have them.
-3. Choose a voice, a speed and captions. The **Natural** voices (Ava, Andrew, Emma, Brian) sound the most human; Clear and British voices are steadier but flatter. Speed is Slower, Normal or Faster. Press **Preview this voice** to hear the start of your script first, then look at the plan and press **Make the video**.
-4. Watch it, download the MP4, and copy the credits into your post.
+2. Open **Make a video from this script**, choose the version, and optionally upload product pictures.
+3. Choose a voice, speed and captions. Press **Preview this voice** to hear a sample, then review the plan and press **Make the video**.
+4. Watch the video and download the MP4. You are responsible for having the right to use any pictures you upload.
 
 ## Things to know
-- **The voice is free but unofficial.** `edge-tts` uses the voice service built into Microsoft Edge. It needs no account, but it is not a supported product: it can stop working, and its terms for commercial use are not clear. If the voice fails, the video is made with captions only and you are told why. For work you sell, consider recording your own voiceover.
-- **Stock footage never shows your product.** Use your own pictures for product shots.
-- **Credits:** the app lists the Pexels creators it used. Add them to your post when you can, and read Pexels' license page for the rules (for example, no implying endorsement by people or brands in the footage).
-- **Music is not included.** Add it in your editing app, using music you have the right to use.
-- **Speed and size:** in my test a 30-second video took about 23 seconds to build on a single CPU core and the file was under 3 MB. Free hosting is shared, so it can be slower. If the app runs out of memory, move it to a host with more (Hugging Face Spaces has a free tier).
+
+- **Voiceover is optional.** `edge-tts` uses the voice service built into Microsoft Edge. It needs no account, but it is unofficial and its terms for commercial use are unclear. If it fails, the video is made with captions only. For work you sell, consider recording your own voiceover.
+- **Music is not included.** Add music in your editing app, using music you have the right to use.
 - **Limits:** 5 videos per visit, at most 6 pictures (10 MB each), 14 parts and 90 seconds.
-- **Privacy:** uploaded pictures are used only while the video is being made, then deleted. They are never sent to the developer's Discord channel. Only a one-line note is (how many parts, how long, whether stock footage was used).
+- **Privacy:** Uploaded pictures are used only while the video is being made, then deleted. They are never sent to the developer's Discord channel.
 
 ## If something goes wrong
+
 | What you see | What it means |
 |---|---|
 | "No voiceover: The free voice service could not be reached or has changed." | Microsoft's voice service did not answer. Try again later, or use captions only. |
-| "Pexels rejected the API key." | Check the `PEXELS_API_KEY` secret. |
-| "The free Pexels limit has been reached for now." | Wait. The video is made with your pictures or cards instead. |
 | "Making the video took too long." | Use a shorter script or fewer parts. |

@@ -33,13 +33,7 @@ def test_the_page_loads_with_the_outcome_picker():
         "Step 1: Choose a format",
         "Step 2: Tell us about your product",
     }
-
-
-def test_dark_mode_can_be_toggled():
-    at = fresh()
-    at.toggle(key="dark_mode").set_value(True).run()
-    assert not at.exception
-    assert next(t for t in at.toggle if t.key == "dark_mode").value
+    assert not at.toggle
 
 
 def test_a_result_appears_after_generating():

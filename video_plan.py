@@ -20,12 +20,8 @@ STOPWORDS = {
     "onto", "over", "is", "are", "it", "its", "his", "her", "their", "them", "then", "while", "as",
     "up", "out", "off", "down", "across", "between", "next", "near", "behind", "through",
 }
-CAMERA_WORDS = {
-    "close", "closeup", "shot", "cut", "slow", "motion", "camera", "frame", "zoom", "pan", "angle",
-    "fast", "quick", "scene", "visual", "text", "screen", "overlay", "badge", "appears", "shows",
-}
 PRODUCT_WORDS = {"product", "packshot", "logo", "unboxing"}
-SOURCE_CHOICES = ("Auto", "My product image", "Stock video", "Text card")
+SOURCE_CHOICES = ("Auto", "My product image", "Text card")
 
 
 @dataclass
@@ -74,18 +70,6 @@ def classify(segment: Segment, index: int, total: int, product: str) -> str:
     return "lifestyle"
 
 
-def stock_query(visual: str, product: str = "", max_words: int = 4) -> str:
-    """A short search for stock footage from a camera direction ('runner slams shoe wet rock')."""
-    words = [w for w in re.findall(r"[a-z]+", visual.lower())
-             if len(w) > 2 and w not in STOPWORDS and w not in CAMERA_WORDS]
-    seen, picked = set(), []
-    for word in words:
-        if word not in seen:
-            seen.add(word)
-            picked.append(word)
-    return " ".join(picked[:max_words]) or (product or "lifestyle")
-
-
 def _split_sentences(text: str) -> list:
     parts = [p.strip() for p in SENTENCE_SPLIT_RE.split(" ".join(text.split())) if p.strip()]
     return parts or [text.strip()]
@@ -116,39 +100,21 @@ def plan_segments(text: str, brief: Brief) -> list:
     return segments
 
 
-def assign_sources(segments: list, product: str, n_images: int, has_stock_key: bool,
-                   allow_similar_photo: bool = False, overrides: dict | None = None) -> list:
-    """What each segment shows. Returns [{'type': 'image'|'stock_video'|'stock_photo'|'card', ...}].
-
-    The product itself is only ever shown with the user's own images (or a text card). A stock
-    photo of a 'similar' product is used only when the user turns that on."""
+def assign_sources(segments: list, n_images: int, overrides: dict | None = None) -> list:
+    """Choose an uploaded product image or a text card for each segment."""
     overrides = overrides or {}
-    out, product_count, lifestyle_count = [], 0, 0
-    for index, segment in enumerate(segments):
+    out, image_count = [], 0
+    for index, _ in enumerate(segments):
         choice = overrides.get(index, "Auto")
-        query = stock_query(segment.visual, product)
-        if choice == "My product image":
-            source = {"type": "image", "image_index": index % n_images} if n_images else {"type": "card"}
-        elif choice == "Stock video":
-            source = {"type": "stock_video", "query": query} if has_stock_key else {"type": "card"}
-        elif choice == "Text card":
+        if choice == "Text card":
             source = {"type": "card"}
-        elif segment.kind in ("product", "cta"):
-            if n_images:
-                source = {"type": "image", "image_index": product_count % n_images}
-                product_count += 1
-            elif allow_similar_photo and has_stock_key:
-                source = {"type": "stock_photo", "query": product or query}
-            else:
-                source = {"type": "card"}
+        elif choice == "My product image":
+            source = {"type": "image", "image_index": index % n_images} if n_images else {"type": "card"}
+        elif n_images:
+            source = {"type": "image", "image_index": image_count % n_images}
+            image_count += 1
         else:
-            if has_stock_key:
-                source = {"type": "stock_video", "query": query}
-            elif n_images:
-                source = {"type": "image", "image_index": (product_count + lifestyle_count) % n_images}
-                lifestyle_count += 1
-            else:
-                source = {"type": "card"}
+            source = {"type": "card"}
         out.append(source)
     return out
 

@@ -17,7 +17,7 @@ from feedback import (feedback_csv_bytes, followup_messages, generation_messages
                       note_messages, notify_developer, post_discord_async, save_feedback)
 from autofix import auto_fix_many
 from checks import is_shot_list, rank_versions, run_checks, spoken_text
-from exports import history_csv, parse_shot_list, to_docx, to_markdown, to_text
+from exports import history_csv, parse_shot_list
 from video_pipeline import MAX_IMAGES, VideoRequest, build_plan, make_video
 from video_plan import SOURCE_CHOICES
 from video_assets import AssetError, synthesize, voice_options
@@ -156,80 +156,9 @@ def WEBHOOK() -> str:
     return WEBHOOK_CONFIGURED if logging_on() else ""
 
 
-with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-    st.title("Content Writer AI", icon=":material/edit_note:")
-    dark_mode = st.toggle("Dark mode", key="dark_mode")
-
-palette = {
-    "background": "#0F172A" if dark_mode else "#FCFCFA",
-    "surface": "#1E293B" if dark_mode else "#F4F7F6",
-    "input": "#111827" if dark_mode else "#FFFFFF",
-    "text": "#F8FAFC" if dark_mode else "#172B2A",
-    "border": "#475569" if dark_mode else "#CBD5D1",
-    "muted": "#CBD5E1" if dark_mode else "#64748B",
-    "primary": "#0F766E",
-}
-st.html(f"""
-<style>
-  :root {{
-    color-scheme: {"dark" if dark_mode else "light"};
-    --st-background-color: {palette["background"]};
-    --st-secondary-background-color: {palette["surface"]};
-    --st-text-color: {palette["text"]};
-    --st-primary-color: {palette["primary"]};
-    --st-border-color: {palette["border"]};
-  }}
-  html, body, [data-testid="stAppViewContainer"], [data-testid="stMain"],
-  [data-testid="stHeader"] {{
-    background-color: {palette["background"]} !important;
-    color: {palette["text"]} !important;
-  }}
-  [data-testid="stSidebar"] {{
-    background-color: {palette["surface"]} !important;
-    color: {palette["text"]} !important;
-  }}
-  [data-testid="stAppViewContainer"] h1,
-  [data-testid="stAppViewContainer"] h2,
-  [data-testid="stAppViewContainer"] h3,
-  [data-testid="stAppViewContainer"] p,
-  [data-testid="stAppViewContainer"] label,
-  [data-testid="stSidebar"] h1,
-  [data-testid="stSidebar"] h2,
-  [data-testid="stSidebar"] h3,
-  [data-testid="stSidebar"] p,
-  [data-testid="stSidebar"] label {{
-    color: {palette["text"]};
-  }}
-  [data-testid="stTextInput"] input,
-  [data-testid="stTextArea"] textarea,
-  [data-testid="stSelectbox"] [role="combobox"],
-  [data-testid="stMultiSelect"] [role="combobox"],
-  [data-testid="stTextInputRootElement"],
-  [data-testid="stTextAreaRootElement"] {{
-    background-color: {palette["input"]} !important;
-    color: {palette["text"]} !important;
-    border-color: {palette["border"]} !important;
-  }}
-  [data-testid="stTextInput"] input::placeholder,
-  [data-testid="stTextArea"] textarea::placeholder {{
-    color: {palette["muted"]} !important;
-    opacity: 1;
-  }}
-  [data-testid="stAppViewContainer"] button {{
-    background-color: {palette["surface"]};
-    border-color: {palette["border"]};
-    color: {palette["text"]};
-  }}
-  [data-testid="stAppViewContainer"] button[kind="primary"] {{
-    background-color: {palette["primary"]};
-    border-color: {palette["primary"]};
-    color: #FFFFFF;
-  }}
-</style>
-""")
-
-st.caption("Choose a format, describe your product, and get ready-to-use content checked for "
-           "platform limits and unsupported claims.")
+st.title("Content Writer AI", icon=":material/edit_note:")
+st.caption("Create platform-ready scripts, ads, captions, and product descriptions, then refine "
+           "them with built-in quality checks.")
 
 CREATIVITY = 0.8
 
@@ -242,20 +171,10 @@ def _versions_setting() -> int:
 
 
 VERSIONS = _versions_setting()
-PEXELS_KEY = get_setting("PEXELS_API_KEY")
 VIDEO_LIMIT = 5
 MODEL = get_setting("GEMINI_MODEL", DEFAULT_MODEL)
 FALLBACKS = [m.strip() for m in get_setting(
     "GEMINI_FALLBACK_MODELS", ",".join(DEFAULT_FALLBACK_MODELS)).split(",") if m.strip()]
-
-with st.sidebar:
-    usage_box = st.empty()
-    st.caption("Free AI limits are small. If you hit a limit, wait a moment and retry. "
-               "Don't enter confidential client details.")
-    if WEBHOOK_CONFIGURED:
-        st.checkbox("Help improve the tool by sharing my brief and result with the developer",
-                    value=False, key="share_consent")
-
 
 def ai(system: str, user: str, temperature: float) -> str:
     st.session_state["ai_requests"] = st.session_state.get("ai_requests", 0) + 1
@@ -327,20 +246,20 @@ captions = {
     "Ad copy": "Facebook, Instagram or Google Search",
     "Product description": "Website, Daraz, Amazon or shop",
 }
-st.subheader("Step 1: Choose a format", icon=":material/tune:")
-chosen = st.radio("Choose a format", labels, key="copy_type_label",
-                  captions=[captions.get(label, "") for label in labels],
-                  label_visibility="collapsed")
-ct = get_copy_type(type_by_label[chosen])
+with st.container(border=True):
+    st.subheader("Step 1: Choose a format", icon=":material/tune:")
+    st.caption("Select what you want to create, or load an example to get started.")
+    chosen = st.radio("Choose a format", labels, key="copy_type_label",
+                      captions=[captions.get(label, "") for label in labels],
+                      label_visibility="collapsed")
+    ct = get_copy_type(type_by_label[chosen])
+    st.button(f"Load a {ct.noun} example", key="load_example",
+              on_click=load_example, args=(chosen,), icon=":material/bolt:")
 
 st.session_state.setdefault("tones", [TONES[0]])
 st.session_state.setdefault(f"{ct.key}_length", ct.default_length)
 for _key, _toggle in ct.toggles.items():
     st.session_state.setdefault(f"{ct.key}_{_key}", _toggle.default)
-
-# ---------- Start faster ----------
-st.button(f"Load a {ct.noun} example", key="load_example",
-          on_click=load_example, args=(chosen,), icon=":material/bolt:")
 
 # ---------- The form ----------
 with st.form("brief"):
@@ -567,23 +486,11 @@ if result:
         col.button(f"Make a {get_copy_type(type_by_label[lab]).noun}", key=f"switch_{lab}",
                    on_click=switch_type, args=(lab,), use_container_width=True)
 
-    st.divider()
-    st.caption("Download these results")
-    d1, d2, d3 = st.columns(3)
-    docx_file = to_docx(items, brief)
-    if docx_file:
-        d1.download_button("⬇️ Word", docx_file, "content-writer-ai.docx",
-                           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                           key="dl_docx")
-    d2.download_button("⬇️ Text", to_text(items, brief), "content-writer-ai.txt", "text/plain", key="dl_txt")
-    d3.download_button("⬇️ Markdown", to_markdown(items, brief), "content-writer-ai.md",
-                       "text/markdown", key="dl_md")
-
     # ---------- Video ----------
     st.divider()
     st.subheader("🎬 Make a video from this script")
-    st.caption("Free tools only: your product pictures (optional), free stock footage, a free voice "
-               "and on-screen text, put together as a vertical video for Reels, Shorts and TikTok.")
+    st.caption("Create a vertical video with your product pictures or clean text cards, optional "
+               "voiceover and on-screen captions.")
     vlabels = [f"Version {i + 1}" + (f" ({it['note']})" if it.get("note") else "")
                for i, it in enumerate(items)]
     picked = st.selectbox("Which version?", list(range(len(items))), format_func=lambda i: vlabels[i],
@@ -640,19 +547,10 @@ if result:
     has_on_screen_text = bool(parse_shot_list(vchosen["text"]))
     want_captions = st.checkbox("Show captions of the voiceover", value=not has_on_screen_text,
                                 key=f"video_captions_{picked}")
-    similar = st.checkbox("If I upload no picture, use a stock photo of a similar product",
-                          value=False, key="video_similar", disabled=not PEXELS_KEY)
-    if similar and PEXELS_KEY:
-        st.warning("A stock photo shows a different product, not yours. Only use it where nobody "
-                   "could mistake it for your product.")
-    if not PEXELS_KEY:
-        st.caption("Stock footage is off. The video uses your pictures or colour cards. "
-                   "To turn it on, add a free Pexels key as the secret PEXELS_API_KEY.")
     video_request = VideoRequest(text=vchosen["text"], brief=video_brief, images=pictures,
                                  voice=want_voice, voice_gender=voice_gender,
                                  voice_name=voice_name, voice_rate=voice_rate,
-                                 captions=want_captions,
-                                 stock_key=PEXELS_KEY, allow_similar_photo=bool(similar and PEXELS_KEY))
+                                 captions=want_captions)
     auto_plan = build_plan(video_request)
     if not auto_plan:
         st.info("This version has no text to turn into a video.")
@@ -678,7 +576,7 @@ if result:
                     video_bytes = made.path.read_bytes()
                     shutil.rmtree(made.path.parent, ignore_errors=True)
                     st.session_state["video_result"] = {"bytes": video_bytes, "seconds": made.seconds,
-                                                         "credits": made.credits, "notes": made.notes}
+                                                         "notes": made.notes}
                     st.session_state["videos_made"] = made_so_far + 1
                     log_note(f"Made a video: {len(made.plan)} parts, {made.seconds:.0f}s")
                 except RenderError as error:
@@ -695,9 +593,7 @@ if result:
         st.caption(f"{ready['seconds']:.0f} seconds, vertical 720 x 1280.")
         for note in ready["notes"]:
             st.warning(note)
-        if ready["credits"]:
-            st.caption("Credits (add them to your post when you can): " + "; ".join(ready["credits"]))
-        st.caption("Check the voice and footage before you post. You are responsible for having the "
+        st.caption("Check the voice, captions and pictures before you post. You are responsible for having the "
                    "right to use any pictures you upload.")
 
 # ---------- Recent work ----------
@@ -727,6 +623,7 @@ if data:
 PRIVACY_FILE = BASE_DIR / "PRIVACY.md"
 if PRIVACY_FILE.exists():
     with st.expander("Privacy"):
+        if WEBHOOK_CONFIGURED:
+            st.checkbox("Help improve the tool by sharing my brief and result with the developer",
+                        value=False, key="share_consent")
         st.markdown(PRIVACY_FILE.read_text(encoding="utf-8"))
-
-usage_box.caption(f"AI requests this session: {st.session_state.get('ai_requests', 0)}")

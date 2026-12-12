@@ -13,8 +13,8 @@ missing call to action.
 - Facebook / Instagram and Google Search ad copy with character-limit checks
 - Product descriptions for websites, Daraz, Amazon and social shops
 - Short vertical MP4 videos from any approved script, with a free English voiceover
-  (pick the voice and speed, and preview it before you build) and uploaded or free
-  stock footage
+  (pick the voice and speed, and preview it before you build), optional uploaded
+  product pictures, or clean text cards
 
 ## The quality loop
 
@@ -47,7 +47,6 @@ Free Gemini key: https://aistudio.google.com
 
         GEMINI_API_KEY = "your-key"
         # APP_PASSWORD = "optional"
-        # PEXELS_API_KEY = "optional, free stock footage"
         # DISCORD_WEBHOOK_URL = "optional, dev log (only fires if the user opts in)"
 
 The `keep-awake` GitHub Action pings the app every 6 hours so visitors never see the

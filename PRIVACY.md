@@ -11,11 +11,11 @@ to action and so on), the copy the AI writes, and, if you save one, your review.
 - **Google Gemini.** Your brief is sent to Google to generate the copy. The tool uses the
   free tier, and on the free tier Google may use what is sent to improve its products.
 - **If you make a video.** The voiceover words go to Microsoft's free text-to-speech
-  service. Short search words go to Pexels for stock footage. Pictures you upload stay on
-  the server only while the video is rendered, then they are deleted.
+  service. Pictures you upload stay on the server only while the video is rendered, then
+  they are deleted.
 - **Hosting.** Streamlit Community Cloud.
 - **Developer log (opt in).** A copy of your brief and result is sent to a private channel
-  the developer uses to fix problems ONLY if you tick the box in the sidebar. It is off by
+  the developer uses to fix problems ONLY if you tick the box under Privacy. It is off by
   default, never resold, never published. If you do not opt in, nothing is sent to the
   developer's channel.
 
@@ -30,7 +30,7 @@ personal data. Use general or made-up details if in doubt.
 
 **Children.** This tool is not meant for children.
 
-**Changes.** This page is updated when the policy changes. Last updated: 9 December 2026.
+**Changes.** This page is updated when the policy changes. Last updated: 12 December 2026.
 
 *This is a plain-language summary, not legal advice. Before promoting this tool publicly,
 have a lawyer confirm it matches the law where your users live.*

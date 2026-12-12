@@ -23,7 +23,6 @@ def isolated_from_real_services(monkeypatch, tmp_path):
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", "")
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("APP_PASSWORD", "")
-    monkeypatch.setenv("PEXELS_API_KEY", "")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-flash-lite-latest")
     monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "gemini-flash-latest")
     monkeypatch.setenv("VERSIONS_PER_REQUEST", "1")                  # the production default
