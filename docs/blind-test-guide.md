@@ -8,7 +8,7 @@
 - About two hours.
 
 ## Step 1: write both outputs fairly
-- **The tool:** enter the brief exactly as a user would, with the default settings. Take the **first** result. Don't press Refine or Fix, and don't pick a favourite.
+- **The tool:** enter the brief exactly as a user would, with the default settings. Take the **first** generated result.
 - **ChatGPT:** open a **new chat for every brief**. Paste the brief the way a client would send it, plus the format request ("30-second script with timestamps"). No clever prompt tricks. Take the **first** answer. Write down which ChatGPT model you used and the date.
 - Both writers must get the same information.
 

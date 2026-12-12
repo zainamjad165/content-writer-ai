@@ -24,10 +24,8 @@ def isolated_from_real_services(monkeypatch, tmp_path):
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("APP_PASSWORD", "")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-flash-lite-latest")
-    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "gemini-flash-latest")
     monkeypatch.setenv("VERSIONS_PER_REQUEST", "1")                  # the production default
     monkeypatch.setenv("FEEDBACK_FILE", str(tmp_path / "reviews" / "feedback.csv"))
-    monkeypatch.setattr("llm._UNAVAILABLE", set())                   # no model stays "missing" across tests
 
     def blocked(*args, **kwargs):
         raise AssertionError("A test tried to make a real network request.")

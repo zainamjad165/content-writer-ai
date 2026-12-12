@@ -91,9 +91,9 @@ COPY_TYPES: dict = {
         label="Video script",
         noun="script",
         lengths={
-            "15 seconds": "about 35-45 words (15 seconds when spoken)",
-            "30 seconds": "about 70-85 words (30 seconds when spoken)",
-            "60 seconds": "about 140-170 words (60 seconds when spoken)",
+            "15 seconds": "35-45 spoken words",
+            "30 seconds": "70-85 spoken words",
+            "60 seconds": "140-170 spoken words",
         },
         default_length="30 seconds",
         platforms=["Instagram Reels", "TikTok", "YouTube Shorts", "Facebook ad", "General video"],
@@ -122,9 +122,9 @@ COPY_TYPES: dict = {
         label="Social media caption",
         noun="caption",
         lengths={
-            "Short": "1-2 short lines (under 30 words)",
-            "Medium": "3-5 short lines (about 40-70 words)",
-            "Long": "a story-style caption (about 90-150 words)",
+            "Short": "1-30 words",
+            "Medium": "40-70 words",
+            "Long": "90-150 words",
         },
         default_length="Medium",
         platforms=["Instagram", "Facebook", "TikTok", "LinkedIn"],
@@ -153,8 +153,8 @@ COPY_TYPES: dict = {
         label="Ad copy",
         noun="ad",
         lengths={
-            "Short": "short primary text (about 20-30 words)",
-            "Medium": "medium primary text (about 40-60 words)",
+            "Short": "20-30 words in the primary text",
+            "Medium": "40-60 words in the primary text",
         },
         default_length="Short",
         platforms=["Facebook / Instagram ad", "Google search ad"],
@@ -186,9 +186,9 @@ COPY_TYPES: dict = {
         label="Product description",
         noun="product description",
         lengths={
-            "Short": "about 40-60 words",
-            "Standard": "about 80-120 words",
-            "Long": "about 150-200 words",
+            "Short": "40-60 words",
+            "Standard": "80-120 words",
+            "Long": "150-200 words",
         },
         default_length="Standard",
         platforms=["Own website", "Daraz", "Amazon", "Instagram / Facebook shop"],
@@ -263,6 +263,23 @@ def resolve_format(ct: CopyType, brief: Brief) -> str:
     return brief.format if brief.format in ct.formats else next(iter(ct.formats))
 
 
+def is_shot_list(brief: Brief) -> bool:
+    ct = get_copy_type(brief.copy_type)
+    return ct.key == "script" and resolve_format(ct, brief) == SHOT_BY_SHOT
+
+
+def _shot_lines(text: str, label: str) -> list:
+    return [m.group(1).strip() for m in
+            re.finditer(rf"^\s*{label}\s*:\s*(.*)$", text, re.IGNORECASE | re.MULTILINE)]
+
+
+def spoken_text(text: str, brief: Brief) -> str:
+    """Return voiceover lines for a shot list, or the full text for other formats."""
+    if is_shot_list(brief):
+        return " ".join(_shot_lines(text, "VOICEOVER"))
+    return text
+
+
 def _read(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8").strip()
@@ -332,15 +349,8 @@ def _format_example(ex: dict) -> str:
     )
 
 
-def _timeline_note(brief: Brief, ct: CopyType) -> str:
-    if resolve_format(ct, brief) != SHOT_BY_SHOT:
-        return ""
-    return (f"The timeline must still run from 0s to the full {brief.length} of the reel. Shortening "
-            "or lengthening changes the number of spoken words, never the length of the reel. "
-            "Do not add filler segments.")
-
-
-def _brief_lines(brief: Brief, ct: CopyType, platform: str, length_text: str) -> list:
+def _brief_lines(brief: Brief, ct: CopyType, platform: str, length_text: str,
+                 tone_text: str | None = None) -> list:
     lines = [
         f"Copy type: {ct.label}",
         f"Product / service: {brief.product.strip()}",
@@ -351,7 +361,8 @@ def _brief_lines(brief: Brief, ct: CopyType, platform: str, length_text: str) ->
            *[f"- {p}" for p in brief.pain_points_clean]] if brief.pain_points_clean else []),
         f"Offer: {brief.offer.strip() or 'none given - do not invent one; end with a call to action only'}",
         f"Length: {length_text}",
-        f"Tone: {brief.tone}" + (f". {TONE_GUIDE[brief.tone]}" if brief.tone in TONE_GUIDE else ""),
+        f"Tone: {tone_text or brief.tone}" + (
+            f". {TONE_GUIDE[brief.tone]}" if tone_text is None and brief.tone in TONE_GUIDE else ""),
         f"Platform: {platform}",
     ]
     fmt = resolve_format(ct, brief)
@@ -377,10 +388,68 @@ def _brief_lines(brief: Brief, ct: CopyType, platform: str, length_text: str) ->
     return lines
 
 
+def _validation_constraints(brief: Brief, ct: CopyType, platform: str, fmt: str) -> list:
+    lines = [
+        "Before responding, silently check every requirement below and revise internally until all pass.",
+        "Use only facts explicitly provided in the user's brief. Never invent or infer benefits, materials, "
+        "performance, results, prices, discounts, deadlines, availability, certifications, reviews, guarantees, "
+        "comparisons, origins, or other factual claims. Reference examples are for style only; never reuse their facts.",
+        "Include every key quality from the brief clearly in every version. Do not omit, weaken, or contradict any.",
+        "Use exact required labels and ordering from OUTPUT FORMAT. Return only the finished copy, with no explanations, "
+        "validation notes, or extra sections.",
+    ]
+    if brief.cta.strip() and ct.supports_cta:
+        lines.append("Include the provided call to action in every version, preserving its meaning and any offer.")
+    is_google_ad = ct.key == "ad" and platform == "Google search ad"
+    target = ct.word_ranges.get(brief.length)
+    if target and not is_google_ad:
+        lo, hi = target
+        if ct.key == "script":
+            measured = "spoken voiceover"
+        elif ct.key == "ad":
+            measured = "PRIMARY TEXT body"
+        elif ct.key == "product":
+            measured = "DESCRIPTION body, excluding the title and bullet highlights"
+        else:
+            measured = "caption, excluding hashtag tokens"
+        lines.append(
+            f"The {measured} must contain between {lo} and {hi} words inclusive. "
+            "Count carefully; this is a hard range, not an estimate."
+        )
+    if is_google_ad:
+        lines += [
+            "Return exactly three HEADLINE lines and two DESCRIPTION lines.",
+            "Each HEADLINE value must be at most 30 characters, including spaces and punctuation.",
+            "Each DESCRIPTION value must be at most 90 characters, including spaces and punctuation.",
+        ]
+    elif ct.key == "ad":
+        lines += [
+            "The HEADLINE value must be at most 40 characters, including spaces and punctuation.",
+            "The CALL TO ACTION must be 2-4 words.",
+        ]
+        if brief.cta.strip():
+            lines.append(
+                "If the provided call to action exceeds 4 words, condense it to 2-4 words while preserving its intent."
+            )
+    if ct.key == "product":
+        lines.append("The TITLE value must be at most 70 characters, including spaces and punctuation.")
+    if is_shot_list(brief):
+        seconds = re.match(r"\s*(\d+)\s*sec", brief.length or "", re.IGNORECASE)
+        if seconds:
+            duration = int(seconds.group(1))
+            segment_counts = {15: "3-4", 30: "4-6", 60: "6-9"}
+            count = segment_counts.get(duration)
+            lines.append(
+                f"The shot list must run from 0s through exactly {duration}s, with no gaps or overlaps."
+            )
+            if count:
+                lines.append(f"Use {count} segments.")
+    return lines
+
+
 def build_prompt(brief: Brief, rules: str | None = None, examples: list | None = None,
-                 angle_offset: int = 0) -> tuple:
-    """Return (system_prompt, user_prompt). `angle_offset` rotates which angle comes first, so a
-    single version per request does not always use the same style."""
+                 angle_offset: int = 0, version_tones: list[str] | None = None) -> tuple:
+    """Return one comprehensive prompt for the requested versions."""
     ct = get_copy_type(brief.copy_type)
     rules = load_rules(ct.key) if rules is None else rules
     examples = pick_examples(brief, load_examples() if examples is None else examples)
@@ -388,15 +457,10 @@ def build_prompt(brief: Brief, rules: str | None = None, examples: list | None =
     platform = brief.platform if brief.platform in ct.platforms else ct.platforms[0]
     fmt = resolve_format(ct, brief)
     angles = ct.angles_for(fmt)
-    angle_text = ""
-    if angles and brief.versions == 1:
-        angle_text = f"Use this angle and structure: {angles[angle_offset % len(angles)]} "
-    elif angles:
-        listed = " ".join(f"Version {i + 1}: {angles[(i + angle_offset) % len(angles)]}"
-                          for i in range(brief.versions))
-        angle_text = (
-            "Give each version its own angle and structure (do not just swap synonyms): "
-            f"{listed} ")
+    version_tones = version_tones or [brief.tone] * brief.versions
+    version_count = len(version_tones)
+    distinct_tones = len(set(version_tones)) > 1
+    tone_text = "Follow the version-specific tone assignments in the system instructions." if distinct_tones else None
 
     system = [
         f"You are an expert copywriter. Today you write: {ct.label.lower()}. "
@@ -412,28 +476,42 @@ def build_prompt(brief: Brief, rules: str | None = None, examples: list | None =
             "or reuse their facts):",
             "\n\n".join(_format_example(e) for e in examples),
         ]
+    if version_count > 1:
+        assignments = []
+        for i, tone in enumerate(version_tones):
+            details = f"Tone: {tone}."
+            if tone in TONE_GUIDE:
+                details += f" {TONE_GUIDE[tone]}"
+            if angles:
+                details += f" Angle: {angles[(i + angle_offset) % len(angles)]}"
+            assignments.append(f"Version {i + 1}: {details}")
+        system += ["", "VERSION-BY-VERSION REQUIREMENTS (keep this exact order):", *assignments,
+                   "Make the versions genuinely distinct while preserving all required facts and benefits."]
+    elif angles:
+        system += ["", f"Use this angle and structure: {angles[angle_offset % len(angles)]}"]
+
+    system += ["", "STRICT VALIDATION RULES (apply silently before responding):",
+               *_validation_constraints(brief, ct, platform, fmt)]
     system += [
         "",
         "OUTPUT FORMAT:",
         ct.format_for(platform, fmt),
         "",
         (
-            "Write exactly 1 version. It must include ALL of the key qualities listed in the brief, "
-            "but say them as what the customer sees, feels or does, never as a spec list. "
-            + angle_text + "Use the extra notes only if there is space. "
-            "Output only the copy itself: no version number, notes or explanations."
-            if brief.versions == 1 else
-            f"Write exactly {brief.versions} version(s). EVERY version must include ALL of the key "
-            "qualities listed in the brief, but say them as what the customer sees, feels or does, "
-            "never as a spec list. Make the versions differ in hook, angle and wording, "
-            "never in which key qualities they cover. " + angle_text +
+            "Write exactly 1 version. It must include ALL key qualities in the brief. "
             "Use the extra notes only if there is space. "
-            f"Put the line {VERSION_SEPARATOR} between versions. "
+            "Output only the copy itself: no version number, notes or explanations."
+            if version_count == 1 else
+            f"Write exactly {version_count} versions, in the order specified above. EVERY version must include ALL "
+            "key qualities in the brief. Make the versions differ in hook, angle, and wording, never in facts or "
+            "which qualities they cover. "
+            "Use the extra notes only if there is space. "
+            f"Put the line {VERSION_SEPARATOR} between versions and nowhere else. "
             "Output only the copy itself: no version numbers, notes or explanations."
         ),
     ]
 
-    lines = _brief_lines(brief, ct, platform, length_text)
+    lines = _brief_lines(brief, ct, platform, length_text, tone_text=tone_text)
     lines += ["", "Write the copy now."]
     return "\n".join(system), "\n".join(lines)
 
@@ -444,165 +522,26 @@ def parse_versions(text: str) -> list:
     return parts or ([text.strip()] if text.strip() else [])
 
 
-def word_count(text: str) -> int:
-    return len(text.split())
-
-
 _LIMIT_RE = re.compile(r"^\s*(HEADLINE|DESCRIPTION)\s*\d*\s*:\s*(.+)$", re.IGNORECASE)
 
 
 def limit_warnings(text: str, copy_type: str, platform: str) -> list:
-    """Google search ads have hard character limits; AI often goes over."""
+    """Character-limit checker used by the offline example-review tools."""
     if copy_type != "ad" or platform != "Google search ad":
         return []
     warnings = []
     for line in text.splitlines():
-        m = _LIMIT_RE.match(line)
-        if not m:
+        match = _LIMIT_RE.match(line)
+        if not match:
             continue
-        limit = 30 if m.group(1).upper() == "HEADLINE" else 90
-        content = m.group(2).strip()
+        limit = 30 if match.group(1).upper() == "HEADLINE" else 90
+        content = match.group(2).strip()
         if len(content) > limit:
             warnings.append(
-                f"{m.group(1).title()} is {len(content)} characters (limit {limit}): "
+                f"{match.group(1).title()} is {len(content)} characters (limit {limit}): "
                 f"\"{content[:35]}…\""
             )
     return warnings
-
-
-# ---------- refining an existing version ----------
-REFINE_ACTIONS = {
-    "Make it shorter": (
-        "Make it clearly shorter (about 25% fewer words) without losing the offer, "
-        "the call to action or the key benefits."
-    ),
-    "Make it longer": (
-        "Make it about 25% longer by using more of the key qualities from the brief. "
-        "Do not add any facts that are not in the brief."
-    ),
-    "Sound less like a spec sheet": (
-        "Rewrite it so it sounds like a person talking. Replace any phrases copied from the "
-        "brief's specs with what the customer sees, feels or does. Keep every fact and the offer."
-    ),
-    "Include all key qualities": (
-        "Make sure EVERY key quality from the brief appears in the copy, while staying within "
-        "the length target. Keep the hook and the offer."
-    ),
-    "Try a different hook": (
-        "Keep everything else, but replace the opening hook with a different one "
-        "(use the same kind of opening the rules ask for)."
-    ),
-    "Change the tone": "",    # needs the new tone
-    "Custom change": "",      # needs the user's own words
-}
-
-
-def refine_instruction(action: str, tone: str = "", custom: str = "") -> str:
-    """Turn the chosen refine action into an instruction. Empty means 'incomplete'."""
-    if action == "Change the tone":
-        return f"Rewrite it in a {tone} tone. Keep all facts and the structure." if tone else ""
-    if action == "Custom change":
-        return custom.strip()
-    return REFINE_ACTIONS.get(action, "")
-
-
-def build_refine_prompt(brief: Brief, original: str, instruction: str,
-                        rules: str | None = None) -> tuple:
-    """Return (system_prompt, user_prompt) for revising one existing version."""
-    ct = get_copy_type(brief.copy_type)
-    rules = load_rules(ct.key) if rules is None else rules
-    platform = brief.platform if brief.platform in ct.platforms else ct.platforms[0]
-    length_text = ct.lengths.get(brief.length, ct.lengths[ct.default_length])
-    system = [
-        f"You are an expert copywriter revising existing {ct.label.lower()}. "
-        "Follow the expert's rules exactly.",
-        "",
-        "RULES:",
-        rules or "(no rules file found - be clear, concrete and benefit-led)",
-        "",
-        "OUTPUT FORMAT:",
-        ct.format_for(platform, resolve_format(ct, brief)),
-        "",
-        "Apply ONLY the requested change. Keep every fact, the offer and the call to action "
-        "unless the change says otherwise. Never add facts, numbers or offers that are not in "
-        "the brief or the original. Output exactly ONE revised version and nothing else: "
-        "no notes or explanations. " + _timeline_note(brief, ct),
-    ]
-    user = [
-        "ORIGINAL COPY:",
-        original.strip(),
-        "",
-        "REQUESTED CHANGE:",
-        instruction.strip(),
-        "",
-        "BRIEF (for reference):",
-        *_brief_lines(brief, ct, platform, length_text),
-        "",
-        "Write the revised copy now.",
-    ]
-    return "\n".join(system), "\n".join(user)
-
-
-_FIX_GUIDANCE = (
-    "If a number is flagged as not in the brief, first check the brief: it may be the brief's own "
-    "number written in words (for example 'fifteen thousand' for 15,000), and then it stays. "
-    "Otherwise remove it or replace it with a fact from the brief. "
-    "Never replace a fact with vague words such as 'many', 'plenty' or 'powerful', and keep "
-    "colours, specs and the offer exactly as the brief states them. "
-    "If the offer is missing, include it exactly as given. "
-    "If a key quality is missing, work it in without dropping any other one. "
-    "Respect the length target and every character limit, and never pad with filler."
-)
-
-# Refine actions that deliberately move the length away from the target
-REFINE_RELAX = {"Make it shorter": "shorter", "Make it longer": "longer"}
-
-
-def fix_instruction(problems: list) -> str:
-    """Turn the automatic checks' complaints into a revision instruction."""
-    listed = "\n".join(f"- {p}" for p in problems)
-    return (
-        "An automatic check found these problems. Fix ONLY these and keep everything else "
-        "as it is:\n" + listed + "\n" + _FIX_GUIDANCE
-    )
-
-
-def build_batch_fix_prompt(brief: Brief, items: list, keep: str = "",
-                           rules: str | None = None) -> tuple:
-    """Fix several versions in ONE request. items = [(text, [problems]), ...].
-    The AI must answer with the same number of versions, in the same order."""
-    ct = get_copy_type(brief.copy_type)
-    rules = load_rules(ct.key) if rules is None else rules
-    platform = brief.platform if brief.platform in ct.platforms else ct.platforms[0]
-    length_text = ct.lengths.get(brief.length, ct.lengths[ct.default_length])
-    n = len(items)
-    system = [
-        f"You are an expert copywriter fixing {ct.label.lower()}. Follow the expert's rules exactly.",
-        "",
-        "RULES:",
-        rules or "(no rules file found - be clear, concrete and benefit-led)",
-        "",
-        "OUTPUT FORMAT (for each version):",
-        ct.format_for(platform, resolve_format(ct, brief)),
-        "",
-        f"You will receive {n} version(s). Each has problems found by an automatic check. "
-        "Fix ONLY the listed problems in each one and keep everything else as it is. "
-        f"{_FIX_GUIDANCE} Never add facts, numbers or offers that are not in the brief or the "
-        f"original. Answer with exactly {n} revised version(s), in the same order, with the line "
-        f"{VERSION_SEPARATOR} between them. No numbering, notes or explanations. "
-        + _timeline_note(brief, ct),
-    ]
-    if keep.strip():
-        system.append(
-            f"The copy was just deliberately revised on request ({keep.strip()}). "
-            "Do not undo that change."
-        )
-    user = []
-    for i, (text, problems) in enumerate(items, start=1):
-        user += [f"VERSION {i}:", text.strip(), "PROBLEMS:", *[f"- {p}" for p in problems], ""]
-    user += ["BRIEF (for reference):", *_brief_lines(brief, ct, platform, length_text), "",
-             "Write the revised version(s) now."]
-    return "\n".join(system), "\n".join(user)
 
 
 def length_hint(ct: CopyType, length: str) -> str:
@@ -611,4 +550,4 @@ def length_hint(ct: CopyType, length: str) -> str:
     if not rng:
         return length
     lo, hi = rng
-    return f"{length} (up to ~{hi} words)" if lo <= 1 else f"{length} (~{lo}-{hi} words)"
+    return f"{length} (up to {hi} words)" if lo <= 1 else f"{length} ({lo}-{hi} words)"

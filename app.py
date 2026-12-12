@@ -1,5 +1,4 @@
-"""Content Writer AI - turn product details into checked scripts, ads, captions,
-product copy and short videos, built on a generate -> check -> auto-fix loop."""
+"""Content Writer AI - generate ready-to-use copy from one comprehensive Gemini prompt."""
 from __future__ import annotations
 
 import hmac
@@ -13,20 +12,17 @@ from pathlib import Path
 
 import streamlit as st
 
-from feedback import (feedback_csv_bytes, followup_messages, generation_messages,
-                      note_messages, notify_developer, post_discord_async, save_feedback)
-from autofix import auto_fix_many
-from checks import is_shot_list, rank_versions, run_checks, spoken_text
+from feedback import (DiscordExportError, feedback_csv_bytes, generation_messages,
+                      history_messages, note_messages, post_discord, post_discord_async)
 from exports import history_csv, parse_shot_list
 from video_pipeline import MAX_IMAGES, VideoRequest, build_plan, make_video
 from video_plan import SOURCE_CHOICES
 from video_assets import AssetError, synthesize, voice_options
 from video_render import RenderError
-from llm import DEFAULT_FALLBACK_MODELS, DEFAULT_MODEL, LLMError, generate
+from llm import DEFAULT_MODEL, LLMError, generate
 from brief_state import apply_brief
-from prompt import (COPY_TYPES, REFINE_ACTIONS, REFINE_RELAX, TONES, Brief,
-                    build_prompt, build_refine_prompt, get_copy_type, length_hint,
-                    parse_versions, refine_instruction, word_count)
+from prompt import (COPY_TYPES, TONES, Brief, build_prompt, get_copy_type, length_hint,
+                    parse_versions, spoken_text)
 
 BASE_DIR = Path(__file__).parent
 MAX_TONES = 4
@@ -43,7 +39,6 @@ PH = {
     "keywords": "e.g. cotton kurta for men, summer kurta",
     "avoid": "e.g. cheap, best in Pakistan",
     "extra": "e.g. Available in white, navy and sand. Machine washable.",
-    "refine": "e.g. mention free delivery in the last line",
 }
 
 # A complete, ready-to-run example for each outcome. "Load example" writes these straight
@@ -157,8 +152,8 @@ def WEBHOOK() -> str:
 
 
 st.title("Content Writer AI", icon=":material/edit_note:")
-st.caption("Create platform-ready scripts, ads, captions, and product descriptions, then refine "
-           "them with built-in quality checks.")
+st.caption("Share your brief once. Gemini combines it with the writing rules and constraints to create "
+           "ready-to-use copy in one request.")
 
 CREATIVITY = 0.8
 
@@ -173,39 +168,44 @@ def _versions_setting() -> int:
 VERSIONS = _versions_setting()
 VIDEO_LIMIT = 5
 MODEL = get_setting("GEMINI_MODEL", DEFAULT_MODEL)
-FALLBACKS = [m.strip() for m in get_setting(
-    "GEMINI_FALLBACK_MODELS", ",".join(DEFAULT_FALLBACK_MODELS)).split(",") if m.strip()]
 
 def ai(system: str, user: str, temperature: float) -> str:
     st.session_state["ai_requests"] = st.session_state.get("ai_requests", 0) + 1
     return generate(system, user, get_setting("GEMINI_API_KEY"), model=MODEL,
-                    temperature=temperature, fallback_models=FALLBACKS)
-
-
-def fix_fn(system: str, user: str) -> str:
-    return ai(system, user, min(CREATIVITY, 0.6))
+                    temperature=temperature)
 
 
 def log_generation(brief: Brief, entries: list) -> None:
     if not WEBHOOK():
         return
-    settings = (f"Settings: {VERSIONS} version(s) per request, creativity {CREATIVITY}, "
-                f"tone {brief.tone}, model {MODEL}")
+    settings = f"Settings: {len(entries)} version(s), creativity {CREATIVITY}, model {MODEL}"
     post_discord_async(WEBHOOK(), generation_messages(
         sid, brief, entries, settings, st.session_state.get("ai_requests", 0)))
-
-
-def log_followup(brief: Brief, item: dict) -> None:
-    if not WEBHOOK():
-        return
-    entry = dict(item, problems=run_checks(item["text"], brief, item.get("relax", "")))
-    post_discord_async(WEBHOOK(), followup_messages(
-        sid, brief, entry, st.session_state.get("ai_requests", 0)))
 
 
 def log_note(text: str) -> None:
     if WEBHOOK():
         post_discord_async(WEBHOOK(), note_messages(sid, text))
+
+
+def send_history_on_download() -> None:
+    st.session_state.pop("history_discord_result", None)
+    if not st.session_state.get("history_discord_consent"):
+        return
+    history = st.session_state.get("history", [])
+    if not history:
+        st.session_state["history_discord_result"] = ("error", "There is no history to send.")
+        return
+    try:
+        messages = history_messages(sid, history)
+        if not post_discord(WEBHOOK_CONFIGURED, messages):
+            raise DiscordExportError("Discord could not receive all history results. Try again.")
+    except DiscordExportError as error:
+        st.session_state["history_discord_result"] = ("error", str(error))
+    else:
+        st.session_state["history_discord_result"] = (
+            "success", "History results sent to Discord as separate messages."
+        )
 
 
 def remember(item: dict) -> None:
@@ -331,47 +331,45 @@ if submitted:
                  "qualities": "the main benefits"}
         st.warning("Please fill in: " + ", ".join(names.get(m, m) for m in missing))
     else:
+        tone_sequence = [tone for tone in tones for _ in range(VERSIONS)]
+        prompt_brief = replace(brief, versions=len(tone_sequence))
+        angle = st.session_state.get("gen_count", 0)
+        system, user = build_prompt(prompt_brief, angle_offset=angle,
+                                   version_tones=tone_sequence)
         items, failure = [], ""
         with st.status(f"Creating your {ct.noun}...", expanded=True) as status:
-            for tone in tones:
-                tag = f" ({tone})" if len(tones) > 1 else ""
-                st.write("✍️ Writing your draft" + tag)
-                tone_brief = replace(brief, tone=tone)
-                angle = st.session_state.get("gen_count", 0)
-                system, user = build_prompt(tone_brief, angle_offset=angle)
-                try:
-                    text = ai(system, user, CREATIVITY)
-                except LLMError as e:
-                    failure = f"{tone}: {e}" if len(tones) > 1 else str(e)
-                    break
+            st.write("✍️ Sending your brief and all writing constraints to Gemini")
+            try:
+                text = ai(system, user, CREATIVITY)
+            except LLMError as error:
+                failure = str(error)
+            else:
                 st.session_state["gen_count"] = angle + 1
-                st.write("🔎 Checking claims, length and platform limits")
-                drafts = [f.text for f in auto_fix_many(
-                    tone_brief, parse_versions(text)[:VERSIONS], fix_fn, 0)]
-                if not drafts:
+                drafts = parse_versions(text)
+                if drafts:
+                    tone_counts = {}
+                    for index, draft in enumerate(drafts):
+                        tone = tone_sequence[min(index, len(tone_sequence) - 1)]
+                        tone_counts[tone] = tone_counts.get(tone, 0) + 1
+                        note = ""
+                        if VERSIONS > 1:
+                            note = f"{tone} · option {tone_counts[tone]}"
+                        elif len(tones) > 1:
+                            note = tone
+                        tone_brief = replace(brief, tone=tone, versions=1)
+                        items.append({"text": draft, "note": note, "brief": tone_brief})
+                        remember(items[-1])
+                    log_generation(replace(brief, tone=", ".join(tones)), [
+                        {"text": item["text"], "note": "Shown to the user"}
+                        for item in items
+                    ])
+                else:
                     failure = "The AI returned nothing. Try again."
-                    break
-                st.write("✅ Picking the version that passes the most checks")
-                order = rank_versions(drafts, tone_brief)
-                best, hidden = order[0], order[1:]
-                parts = ([tone] if len(tones) > 1 else []) + (
-                    [f"Best of {len(drafts)}"] if len(drafts) > 1 else [])
-                items.append({"text": drafts[best], "note": " · ".join(parts), "relax": "",
-                              "brief": tone_brief, "alternates": [drafts[i] for i in hidden]})
-                remember(items[-1])
-                entries = []
-                for rank, i in enumerate(order):
-                    shown = ("Shown to the user" if rank == 0 else f"Hidden option {rank}")
-                    entries.append({"text": drafts[i], "note": shown,
-                                    "problems": run_checks(drafts[i], tone_brief)})
-                log_generation(tone_brief, entries)
             status.update(label="Done" if items else "Could not finish",
                           state="complete" if items else "error")
         if items:
             st.session_state.pop("video_result", None)
             st.session_state["result"] = {"brief": brief, "versions": items}
-            if failure:
-                st.warning(f"Couldn't write every tone. {failure}")
         else:
             st.session_state.pop("result", None)
             st.error(failure)
@@ -389,94 +387,8 @@ if result:
         n = idx + 1
         copy = item["text"]
         note = f"  ·  {item['note']}" if item["note"] else ""
-        spoken = spoken_text(copy, vbrief)
-        unit = "spoken words" if is_shot_list(vbrief) else "words"
-        relax = item.get("relax", "")
-        problems = run_checks(copy, vbrief, relax)
         st.markdown(f"**Version {n}**{note}")
-        status = "Ready to use" if not problems else "Needs review"
-        st.caption(f"{status} · {word_count(spoken)} {unit} · {len(copy)} characters")
         st.code(copy, language=None, wrap_lines=True)
-
-        if problems:
-            for problem in problems:
-                st.warning(problem)
-            if st.button("🔧 Fix these automatically", key=f"fix_{idx}"):
-                with st.spinner("Fixing..."):
-                    fix = auto_fix_many(vbrief, [copy], fix_fn, 2, relax=relax)[0]
-                if fix.error:
-                    st.error(fix.error)
-                elif fix.text == copy:
-                    st.info("Couldn't improve this one. Try Refine -> Custom change.")
-                else:
-                    tail = "" if fix.fixed else " (some issues remain)"
-                    result["versions"].append({"text": fix.text, "note": f"Fixed from version {n}{tail}",
-                                               "relax": relax, "brief": vbrief, "alternates": []})
-                    log_followup(vbrief, result["versions"][-1])
-                    remember(result["versions"][-1])
-                    st.rerun()
-        else:
-            st.caption("Passed all automatic checks.")
-
-        others = item.get("alternates", [])
-        if others and st.button(f"Show another option ({len(others)} left)", key=f"alt_{idx}"):
-            result["versions"].append({"text": others.pop(0), "note": f"Another option from version {n}",
-                                       "relax": "", "brief": vbrief, "alternates": []})
-            log_note(f"Another option (from version {n}, {vbrief.tone})")
-            remember(result["versions"][-1])
-            st.rerun()
-
-        with st.expander(f"Refine version {n}"):
-            action = st.selectbox("What should change?", list(REFINE_ACTIONS), key=f"ra_{idx}")
-            new_tone = custom = ""
-            if action == "Change the tone":
-                new_tone = st.selectbox("New tone", TONES, key=f"rt_{idx}")
-            if action == "Custom change":
-                custom = st.text_input("Describe the change", key=f"rc_{idx}", placeholder=PH["refine"])
-            if st.button("Refine", key=f"refine_{idx}"):
-                instruction = refine_instruction(action, new_tone, custom)
-                if not instruction:
-                    st.warning("Describe the change first.")
-                else:
-                    system, user = build_refine_prompt(vbrief, copy, instruction)
-                    try:
-                        with st.spinner("Refining..."):
-                            text = ai(system, user, CREATIVITY)
-                        revised = parse_versions(text)
-                        if revised:
-                            label = new_tone and f"{action}: {new_tone}" or action
-                            new_text = auto_fix_many(vbrief, [revised[0]], fix_fn, 0)[0].text
-                            result["versions"].append(
-                                {"text": new_text, "note": f"Refined from version {n} ({label})",
-                                 "relax": REFINE_RELAX.get(action, ""), "brief": vbrief, "alternates": []})
-                            log_followup(vbrief, result["versions"][-1])
-                            remember(result["versions"][-1])
-                            st.rerun()
-                        else:
-                            st.error("The AI returned nothing. Try again.")
-                    except LLMError as e:
-                        st.error(str(e))
-
-        with st.expander(f"Review version {n}"):
-            with st.form(f"fb_{idx}"):
-                rating = st.slider("How good is it?", 1, 5, 3)
-                weak = st.text_area("What's weak or wrong?")
-                rewrite = st.text_area("How would you write it? (optional, very valuable)")
-                if st.form_submit_button("Save review"):
-                    row = {"time": datetime.now().isoformat(timespec="seconds"),
-                           "copy_type": result_type.label, "format": vbrief.format,
-                           "platform": vbrief.platform, "product": vbrief.product,
-                           "audience": vbrief.audience,
-                           "qualities": " | ".join(vbrief.qualities_clean), "offer": vbrief.offer,
-                           "pain_points": " | ".join(vbrief.pain_points_clean), "cta": vbrief.cta,
-                           "shots": vbrief.shots, "extra": vbrief.extra, "avoid": vbrief.avoid,
-                           "keywords": vbrief.keywords, "language": vbrief.language,
-                           "length": vbrief.length, "tone": vbrief.tone,
-                           "version_note": item["note"], "script": copy, "rating": rating,
-                           "whats_weak": weak, "expert_rewrite": rewrite}
-                    save_feedback(row, FEEDBACK_FILE)
-                    sent = notify_developer(row, WEBHOOK())
-                    st.success("Saved and sent. Thank you!" if sent else "Saved. Thank you!")
 
     # Reuse the same brief for another format.
     st.divider()
@@ -610,8 +522,25 @@ if history:
                          key=f"hist_text_{position}", label_visibility="collapsed")
             st.button("Use this brief again", key=f"hist_{position}",
                       on_click=reuse_brief, args=(position,))
-        st.download_button("⬇️ Download history (CSV)", history_csv(history), "history.csv",
-                           "text/csv", key="dl_history")
+        if WEBHOOK_CONFIGURED:
+            st.checkbox(
+                "Also send this history CSV to Discord when downloading",
+                key="history_discord_consent",
+                help="Sends this visit's history as one formatted Discord message per result, "
+                     "including its details and generated copy.",
+            )
+        else:
+            st.caption("Discord CSV sending is unavailable until DISCORD_WEBHOOK_URL is configured.")
+        st.download_button(
+            "⬇️ Download history (CSV)", history_csv(history), "history.csv",
+            "text/csv", key="dl_history", on_click=send_history_on_download,
+        )
+        upload_result = st.session_state.get("history_discord_result")
+        if upload_result:
+            if upload_result[0] == "success":
+                st.success(upload_result[1])
+            else:
+                st.error(upload_result[1])
 
 data = feedback_csv_bytes(FEEDBACK_FILE)
 if data:

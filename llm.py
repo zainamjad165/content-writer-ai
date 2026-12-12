@@ -1,30 +1,14 @@
 """Tiny client for the Google Gemini API (free tier works with a free key)."""
 from __future__ import annotations
 
-import time
-
 import requests
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-# "-latest" aliases keep working when Google retires specific model versions.
 DEFAULT_MODEL = "gemini-flash-lite-latest"
-# Tried automatically when the main model hits its free limit. As far as I know,
-# free-tier limits are counted per model, so a second model has its own allowance.
-DEFAULT_FALLBACK_MODELS = ("gemini-flash-latest",)
 
 
 class LLMError(Exception):
     """Raised with a message that is safe and friendly to show to the user."""
-
-    def __init__(self, message: str, rate_limited: bool = False, model_missing: bool = False):
-        super().__init__(message)
-        self.rate_limited = rate_limited
-        self.model_missing = model_missing
-
-
-# Models Google said do not exist. They are skipped from then on (until the app restarts), so a
-# retired model name costs one failed request instead of one per click.
-_UNAVAILABLE: set = set()
 
 
 def _friendly_error(status: int, body: dict | None) -> str:
@@ -55,25 +39,17 @@ def _generate_one(system, user, api_key, model, temperature, timeout, http) -> s
     headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
     url = API_URL.format(model=model.strip() or DEFAULT_MODEL)
 
-    last_error, status = "Unknown error", 0
-    for attempt in range(2):  # one retry on temporary server errors
-        try:
-            resp = http.post(url, json=payload, headers=headers, timeout=timeout)
-        except requests.RequestException:
-            raise LLMError("Could not reach Google. Check your internet connection.")
-        try:
-            body = resp.json()
-        except ValueError:
-            body = None
-        status = resp.status_code
-        if status == 200:
-            return _extract_text(body)
-        last_error = _friendly_error(status, body)
-        if status >= 500 and attempt == 0:
-            time.sleep(2)
-            continue
-        break
-    raise LLMError(last_error, rate_limited=(status == 429), model_missing=(status == 404))
+    try:
+        resp = http.post(url, json=payload, headers=headers, timeout=timeout)
+    except requests.RequestException:
+        raise LLMError("Could not reach Google. Check your internet connection.")
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if resp.status_code == 200:
+        return _extract_text(body)
+    raise LLMError(_friendly_error(resp.status_code, body))
 
 
 def generate(
@@ -84,26 +60,11 @@ def generate(
     temperature: float = 0.9,
     timeout: int = 60,
     session: requests.Session | None = None,
-    fallback_models: tuple | list = (),
 ) -> str:
     if not api_key:
         raise LLMError("No API key found. Add GEMINI_API_KEY (see README).")
     http = session or requests
-    candidates = [model] + [m for m in fallback_models if m and m != model]
-    models = [m for m in candidates if m not in _UNAVAILABLE] or candidates
-    last: LLMError | None = None
-    for name in models:
-        try:
-            return _generate_one(system, user, api_key, name, temperature, timeout, http)
-        except LLMError as e:
-            last = e
-            if e.model_missing:      # renamed or retired: remember it and try the next model
-                _UNAVAILABLE.add(name)
-                continue
-            if e.rate_limited:       # free limit reached: the next model has its own allowance
-                continue
-            raise
-    raise last  # every model was missing or rate limited
+    return _generate_one(system, user, api_key, model, temperature, timeout, http)
 
 
 def _extract_text(body: dict | None) -> str:

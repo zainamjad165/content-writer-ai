@@ -85,8 +85,8 @@ def test_discord_message_shows_version_note(monkeypatch):
 # ---------------------------------------------------------------------------
 # Discord log of everything the tool does
 # ---------------------------------------------------------------------------
-from feedback import (DISCORD_LIMIT, block_messages, brief_lines, chunk_text, followup_messages,
-                      generation_messages, post_discord, post_discord_async)
+from feedback import (DISCORD_LIMIT, block_messages, brief_lines, chunk_text,
+                      generation_messages, history_messages, post_discord, post_discord_async)
 from prompt import Brief
 
 
@@ -98,6 +98,28 @@ def a_brief(**kw):
                 shots="market walk", cta="Order today")
     base.update(kw)
     return Brief(**base)
+
+
+def test_history_messages_separate_results_and_include_the_export_fields():
+    history = [
+        {"time": "2026-12-12T05:20:18", "brief": a_brief(), "note": "", "text": "First copy"},
+        {"time": "2026-12-12T05:20:27", "brief": a_brief(copy_type="product", format=""),
+         "note": "Second version", "text": "Second copy"},
+    ]
+    messages = history_messages("abc123", history)
+    assert len(messages) == 2
+    assert "History result 1 of 2" in messages[0] and "History result 2 of 2" in messages[1]
+    assert "Product: Cotton kurta" in messages[0] and "Audience: Young men" in messages[0]
+    assert "Note: Second version" in messages[1] and "Second copy" in messages[1]
+    assert "COPY:" in messages[0] and "First copy" in messages[0]
+
+
+def test_long_history_result_is_split_under_discord_limit():
+    history = [{"time": "now", "brief": a_brief(), "note": "", "text": "copy " * 1200}]
+    messages = history_messages("abc123", history)
+    assert len(messages) > 1 and all(len(message) <= DISCORD_LIMIT for message in messages)
+    assert all("abc123" in message for message in messages)
+    assert "copy " * 100 in "\n".join(messages)
 
 
 def test_chunk_text_respects_the_limit_and_loses_nothing():
@@ -130,15 +152,16 @@ def test_brief_lines_only_show_fields_that_exist_for_the_type_and_mark_empty_one
     assert "Keywords: kurta" in product and "Call to action" not in product
 
 
-def test_generation_messages_contain_the_brief_and_every_version_with_its_checks():
-    versions = [{"text": "Version one text?", "note": "Auto-fixed", "problems": []},
-                {"text": "Version two text?", "note": "", "problems": ["Offer missing."]}]
+def test_generation_messages_contain_the_brief_and_returned_versions_without_check_results():
+    versions = [{"text": "Version one text?", "note": "Friendly"},
+                {"text": "Version two text?", "note": "Professional", "problems": ["Offer missing."]}]
     msgs = generation_messages("a1b2c3", a_brief(), versions, "Settings: 3 version(s)", 4)
     joined = "\n".join(msgs)
     assert msgs[0].startswith("\U0001F195 **#a1b2c3**") and "AI request #4" in msgs[0]
     assert "Product: Cotton kurta" in msgs[0] and "Settings: 3 version(s)" in msgs[0]
     assert "Version one text?" in joined and "Version two text?" in joined
-    assert "Auto-fixed" in joined and "Passed all automatic checks" in joined and "Offer missing." in joined
+    assert "Friendly" in joined and "Professional" in joined
+    assert "Passed all automatic checks" not in joined and "Offer missing." not in joined
     assert all(len(m) <= 2000 for m in msgs)
 
 
@@ -147,13 +170,6 @@ def test_a_long_shot_list_is_split_over_several_messages_without_losing_text():
     msgs = generation_messages("a1b2c3", a_brief(), [{"text": long_text, "note": "", "problems": []}])
     assert all(len(m) <= 2000 for m in msgs)
     assert all(f"scene {i} " in "\n".join(msgs) for i in range(60))
-
-
-def test_followup_messages_say_what_changed_and_include_the_text():
-    item = {"text": "Shorter text", "note": "Refined from version 1 (Make it shorter)", "problems": []}
-    msgs = followup_messages("a1b2c3", a_brief(), item, 7)
-    assert "Refined from version 1 (Make it shorter)" in msgs[0] and "Cotton kurta" in msgs[0]
-    assert "Shorter text" in msgs[0] and "AI request #7" in msgs[0]
 
 
 def test_post_discord_sends_every_message_in_order_and_survives_a_rate_limit(monkeypatch):

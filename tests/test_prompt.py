@@ -4,9 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from prompt import (COPY_TYPES, REFINE_ACTIONS, VERSION_SEPARATOR, Brief, build_prompt,
-                    build_batch_fix_prompt, build_refine_prompt, limit_warnings, load_examples, load_rules,
-                    parse_versions, pick_examples, refine_instruction)
+from prompt import (COPY_TYPES, VERSION_SEPARATOR, Brief, build_prompt, limit_warnings,
+                    load_examples, load_rules, parse_versions, pick_examples)
 
 
 def make_brief(**kw):
@@ -30,7 +29,7 @@ def test_script_prompt_contains_brief_and_rules():
                                 rules="RULE-X", examples=[])
     assert "RULE-X" in system and VERSION_SEPARATOR in system
     assert "Steel bottle" in user
-    assert "35-45 words" in user and "Free delivery" in user
+    assert "35-45 spoken words" in user and "Free delivery" in user
 
 
 def test_no_offer_is_not_invented():
@@ -113,42 +112,9 @@ def test_parse_versions():
     assert parse_versions("  ") == []
 
 
-def test_refine_instruction_variants():
-    assert "shorter" in refine_instruction("Make it shorter")
-    assert "Funny" in refine_instruction("Change the tone", tone="Funny")
-    assert refine_instruction("Change the tone") == ""            # no tone chosen yet
-    assert refine_instruction("Custom change", custom="  add warranty ") == "add warranty"
-    assert refine_instruction("Custom change", custom="  ") == ""
-    assert refine_instruction("nonsense") == ""
-    assert set(REFINE_ACTIONS) >= {"Make it shorter", "Try a different hook", "Custom change"}
-
-
-def test_refine_prompt_has_original_change_brief_and_format():
-    for key, ct in COPY_TYPES.items():
-        b = make_brief(copy_type=key, platform=ct.platforms[0], length=ct.default_length)
-        system, user = build_refine_prompt(b, "ORIGINAL TEXT?", "make it punchier", rules="RULE-X")
-        assert "RULE-X" in system and "ONE revised version" in system
-        assert ct.format_for(ct.platforms[0]) in system
-        assert "ORIGINAL TEXT?" in user and "make it punchier" in user
-        assert "Steel bottle" in user and "Free delivery" in user
-        assert VERSION_SEPARATOR not in system
-
-
-def test_batch_fix_prompt_lists_each_version_with_its_problems():
-    b = make_brief(copy_type="script", platform="TikTok", length="15 seconds")
-    system, user = build_batch_fix_prompt(
-        b, [("First text?", ["Problem A."]), ("Second text?", ["Problem B.", "Problem C."])],
-        keep="Make it shorter", rules="RULE-X")
-    assert "exactly 2 revised version(s)" in system and VERSION_SEPARATOR in system
-    assert "RULE-X" in system and "Do not undo that change" in system
-    assert user.index("VERSION 1:") < user.index("First text?") < user.index("VERSION 2:")
-    assert "- Problem A." in user and "- Problem C." in user
-    assert "Steel bottle" in user                     # brief included for reference
-
-
 def test_prompt_demands_every_key_quality_in_every_version():
     system, user = build_prompt(make_brief(), rules="r", examples=[])
-    assert "EVERY version must include ALL" in system and "never in which key qualities" in system
+    assert "EVERY version must include ALL" in system and "which qualities they cover" in system
     assert "ALL must appear" in user
 
 
@@ -162,15 +128,11 @@ def test_rules_files_carry_the_expert_feedback():
     assert "never in which key qualities" in load_rules("script")
 
 
-def test_include_all_qualities_refine_action():
-    assert "EVERY key quality" in refine_instruction("Include all key qualities")
-
-
 def test_length_hint_labels():
     from prompt import get_copy_type, length_hint
-    assert length_hint(get_copy_type("script"), "30 seconds") == "30 seconds (~70-85 words)"
-    assert length_hint(get_copy_type("caption"), "Short") == "Short (up to ~30 words)"
-    assert length_hint(get_copy_type("ad"), "Medium") == "Medium (~40-60 words)"
+    assert length_hint(get_copy_type("script"), "30 seconds") == "30 seconds (70-85 words)"
+    assert length_hint(get_copy_type("caption"), "Short") == "Short (up to 30 words)"
+    assert length_hint(get_copy_type("ad"), "Medium") == "Medium (40-60 words)"
 
 
 def test_shot_by_shot_format_is_requested_only_when_chosen():
@@ -185,7 +147,7 @@ def test_shot_by_shot_format_is_requested_only_when_chosen():
 def test_each_version_gets_its_own_angle_and_formats_have_different_angles():
     system, _ = build_prompt(make_brief(versions=3), rules="r", examples=[])
     assert "Version 1:" in system and "Version 2:" in system and "Version 3:" in system
-    assert "do not just swap synonyms" in system
+    assert "genuinely distinct" in system
     shot, _ = build_prompt(make_brief(versions=3, format="Shot-by-shot (timestamps)"), rules="r", examples=[])
     assert "Challenge or demo" in shot and "Challenge or demo" not in system
     one, _ = build_prompt(make_brief(versions=1), rules="r", examples=[])
@@ -223,27 +185,10 @@ def test_shot_example_brief_details_are_shown_to_the_model():
     assert "problems it solves=" in system and "shots available=" in system
 
 
-def test_new_refine_action_and_tone():
-    from prompt import TONES
-    assert "person talking" in refine_instruction("Sound less like a spec sheet")
-    assert "High-energy / punchy" in TONES
-
-
 def test_rules_carry_the_professional_feedback():
     general = load_rules("script")
     assert "No cliché openings" in general and "Never read a price out loud" in general
     assert "Shot-by-shot" in general and "ON-SCREEN TEXT" in general
-
-
-def test_shot_lists_keep_their_full_length_when_refined_or_fixed():
-    shot = make_brief(format="Shot-by-shot (timestamps)", length="60 seconds")
-    refine_system, _ = build_refine_prompt(shot, "0-3s\nVISUAL: x", "Make it shorter", rules="r")
-    fix_system, _ = build_batch_fix_prompt(shot, [("0-3s\nVISUAL: x", ["Problem."])], rules="r")
-    for system in (refine_system, fix_system):
-        assert "0s to the full 60 seconds" in system and "never the length of the reel" in system
-        assert "filler segments" in system
-    voice_system, _ = build_refine_prompt(make_brief(), "Text?", "Make it shorter", rules="r")
-    assert "length of the reel" not in voice_system
 
 
 def test_each_tone_gets_a_guide_so_funny_is_actually_funny():
@@ -255,15 +200,9 @@ def test_each_tone_gets_a_guide_so_funny_is_actually_funny():
     assert set(TONE_GUIDE) <= set(TONES)
 
 
-def test_fix_guidance_protects_facts_and_numbers_written_in_words():
-    from prompt import fix_instruction
-    text = fix_instruction(["It uses numbers that aren't in your brief (15)."])
-    assert "written in words" in text and "vague words" in text and "never pad" in text
-
-
 def test_a_single_version_prompt_is_singular_and_has_no_separator():
     one, _ = build_prompt(make_brief(versions=1), rules="r", examples=[])
-    assert "exactly 1 version" in one and "ALL of the key qualities" in one
+    assert "exactly 1 version" in one and "ALL key qualities" in one
     assert "===VERSION===" not in one and "differ in hook" not in one
 
 
@@ -273,10 +212,44 @@ def test_the_angle_rotates_with_the_offset_and_wraps_around():
     seen = []
     for offset in range(len(angles) + 1):
         system, _ = build_prompt(make_brief(versions=1), rules="r", examples=[], angle_offset=offset)
-        seen.append(system.split("Use this angle and structure: ")[1].split(" Use the extra")[0])
+        seen.append(system.split("Use this angle and structure: ")[1].splitlines()[0])
     assert len(set(seen[:len(angles)])) == len(angles) and seen[-1] == seen[0]
 
 
 def test_several_versions_start_from_the_offset_angle_too():
     system, _ = build_prompt(make_brief(versions=3), rules="r", examples=[], angle_offset=1)
-    assert system.index("Version 1: Open with a question that describes") < system.index("Version 2:")
+    assert system.index("Version 1: Tone: Friendly. Angle: Open with a question that describes") < system.index(
+        "Version 2:")
+
+
+def test_prompt_includes_single_pass_constraints_and_selected_tones():
+    brief = make_brief(copy_type="ad", platform="Facebook / Instagram ad", length="Short",
+                       cta="Tap the link in bio and order yours today")
+    system, user = build_prompt(
+        brief, rules="WRITING RULES", examples=[],
+        version_tones=["Friendly", "Professional"],
+    )
+    assert "WRITING RULES" in system
+    assert "Never invent or infer benefits" in system
+    assert "Include every key quality" in system
+    assert "Include the provided call to action in every version" in system
+    assert "between 20 and 30 words inclusive" in system
+    assert "at most 40 characters" in system
+    assert "condense it to 2-4 words while preserving its intent" in system
+    assert "Version 1: Tone: Friendly." in system
+    assert "Version 2: Tone: Professional." in system
+    assert "Tap the link in bio and order yours today" in user and "Keeps cold" in user
+
+
+def test_google_ad_character_limits_are_in_the_generation_prompt():
+    system, _ = build_prompt(
+        make_brief(copy_type="ad", platform="Google search ad"), rules="r", examples=[])
+    assert "at most 30 characters" in system and "at most 90 characters" in system
+
+
+def test_prompt_requires_exact_shot_list_timing_and_labels():
+    brief = make_brief(format="Shot-by-shot (timestamps)", length="30 seconds")
+    system, _ = build_prompt(brief, rules="r", examples=[])
+    assert "exactly 30s, with no gaps or overlaps" in system
+    assert "Use 4-6 segments" in system
+    assert "VISUAL:" in system and "VOICEOVER:" in system and "ON-SCREEN TEXT:" in system

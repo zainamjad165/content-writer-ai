@@ -1,9 +1,8 @@
 # Content Writer AI
 
-Turn your product details into checked scripts, ads, captions, product descriptions and
-short vertical videos. Every output runs through automatic quality checks and auto-fixes
-before you see it, so you never paste broken character limits, unsupported claims or a
-missing call to action.
+Turn your product details into ready-to-use scripts, ads, captions, product descriptions and
+short vertical videos. One Gemini request receives your brief, the app's writing rules and
+relevant examples, along with explicit length, claim, benefit and formatting constraints.
 
 ## What it writes
 
@@ -16,15 +15,15 @@ missing call to action.
   (pick the voice and speed, and preview it before you build), optional uploaded
   product pictures, or clean text cards
 
-## The quality loop
+## How generation works
 
-1. Your brief is merged with editable rulebooks (`rules.md`, `rules/*.md`) and matching
-   examples from `examples/`.
-2. Gemini writes a draft.
-3. `checks.py` verifies length, missing benefits, unsupported claims, cliche openings,
-   formatting and platform limits.
-4. `autofix.py` repairs failures and re-verifies.
-5. You get a result card with a Copy button, a status badge and refine actions.
+1. You provide the product, audience and key benefits, then choose a format and options.
+2. The app builds one comprehensive prompt from your brief, the writing rules in
+   `rules.md` and `rules/*.md`, relevant examples from `examples/`, and strict output
+   constraints such as required benefits, supported facts, length and formatting.
+3. Gemini returns the requested copy in one API request. The app displays the returned
+   versions ready to copy or send to the video builder; it does not run a separate
+   validation, correction or refinement request.
 
 ## Run it locally
 

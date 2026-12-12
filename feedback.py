@@ -39,6 +39,10 @@ def feedback_csv_bytes(path: Path) -> bytes | None:
     return path.read_bytes() if path.exists() else None
 
 
+class DiscordExportError(Exception):
+    """Raised when a Discord history export cannot be sent."""
+
+
 def notify_developer(row: dict, webhook_url: str) -> bool:
     """Send a saved review to Discord. Never raises, so saving can't break."""
     if not webhook_url:
@@ -63,7 +67,7 @@ def notify_developer(row: dict, webhook_url: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Discord log: every generation, refine and fix, with every detail the user entered
+# Discord log: every generation and the details the user entered
 # ---------------------------------------------------------------------------
 DISCORD_LIMIT = 1900          # Discord allows 2000 characters per message
 
@@ -161,33 +165,43 @@ def brief_lines(brief: Brief) -> list:
     return lines
 
 
-def _checks_line(problems: list | None) -> str:
-    if not problems:
-        return "\u2705 Passed all automatic checks"
-    return "\u26a0\ufe0f " + " | ".join(problems)
-
-
 def generation_messages(sid: str, brief: Brief, versions: list, settings: str = "",
                         requests_so_far: int = 0) -> list:
-    """versions: [{"text", "note", "problems"}]. First message is the full brief."""
+    """Log the submitted brief and the versions returned by the single generation request."""
     ct = get_copy_type(brief.copy_type)
     header = f"\U0001F195 **#{sid}** New {ct.label.lower()} \u00b7 AI request #{requests_so_far}"
     body = "\n".join(brief_lines(brief) + ([settings] if settings else []))
     messages = block_messages(header, body)
     for i, v in enumerate(versions, start=1):
         note = f" \u00b7 {v['note']}" if v.get("note") else ""
-        messages += block_messages(f"**#{sid} Version {i}**{note}", v["text"],
-                                   _checks_line(v.get("problems")))
+        messages += block_messages(f"**#{sid} Version {i}**{note}", v["text"])
     return messages
 
 
-def followup_messages(sid: str, brief: Brief, item: dict, requests_so_far: int = 0) -> list:
-    """A refined or fixed version created later in the same session."""
-    ct = get_copy_type(brief.copy_type)
-    what = item.get("note") or "New version"
-    header = (f"\U0001F501 **#{sid}** {what} \u00b7 {ct.label} \u00b7 {brief.product.strip()[:60]} \u00b7 "
-              f"{brief.language} \u00b7 {brief.length} \u00b7 AI request #{requests_so_far}")
-    return block_messages(header, item["text"], _checks_line(item.get("problems")))
+def history_messages(sid: str, history: list) -> list:
+    """Format each exported history entry as its own readable Discord message."""
+    messages = []
+    for index, entry in enumerate(history, start=1):
+        brief = entry["brief"]
+        ct = get_copy_type(brief.copy_type)
+        details = [
+            f"Time: {entry['time']}",
+            f"Type: {ct.label}",
+            f"Format: {resolve_format(ct, brief) or '-'}",
+            f"Tone: {brief.tone}",
+            f"Language: {brief.language}",
+            f"Length: {brief.length}",
+            f"Platform: {brief.platform}",
+            f"Product: {brief.product}",
+            f"Audience: {brief.audience}",
+            f"Note: {entry.get('note') or '-'}",
+            "",
+            "COPY:",
+            entry["text"],
+        ]
+        header = f"📄 **History result {index} of {len(history)} · #{sid}**"
+        messages.extend(block_messages(header, "\n".join(details)))
+    return messages
 
 
 def _post_one(webhook_url: str, content: str) -> bool:
@@ -228,5 +242,5 @@ def post_discord_async(webhook_url: str, messages: list):
 
 
 def note_messages(sid: str, text: str) -> list:
-    """A one-line event for the log, e.g. the user asked for another option."""
+    """A one-line event for the log, such as a video being created."""
     return [_clean(f"\U0001F440 **#{sid}** {text}")]

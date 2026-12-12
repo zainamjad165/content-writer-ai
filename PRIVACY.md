@@ -18,6 +18,10 @@ to action and so on), the copy the AI writes, and, if you save one, your review.
   the developer uses to fix problems ONLY if you tick the box under Privacy. It is off by
   default, never resold, never published. If you do not opt in, nothing is sent to the
   developer's channel.
+- **History CSV (opt in at download).** If you check the option beside the history download,
+  the data from that CSV is sent to the configured Discord webhook as separate, formatted
+  messages (one per result) when you download it. It includes product details and generated
+  text from your current visit. This option is off by default.
 
 **What we don't do.** We don't sell your data and there are no accounts. Generated work
 stays in your current app session unless you choose to save a review.

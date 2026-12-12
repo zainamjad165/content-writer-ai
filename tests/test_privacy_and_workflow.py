@@ -9,7 +9,7 @@ def test_the_privacy_page_discloses_what_the_tool_really_does():
     text = (ROOT / "PRIVACY.md").read_text(encoding="utf-8")
     for needle in ("Google", "free tier", "developer", "current app session", "Microsoft",
                    "We don't sell your data", "not legal advice", "Children",
-                   "opt in", "deletion"):
+                   "opt in", "deletion", "History CSV", "configured Discord webhook"):
         assert needle in text, needle
     assert "[YOUR" not in text and "TBD" not in text        # no placeholders left
 

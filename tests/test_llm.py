@@ -47,11 +47,11 @@ def test_friendly_errors(status, needle):
         generate("s", "u", "K", session=FakeSession(FakeResp(status, {"error": {"message": "x"}})))
 
 
-def test_retry_on_server_error(monkeypatch):
-    monkeypatch.setattr("llm.time.sleep", lambda s: None)
+def test_server_error_is_not_retried():
     s = FakeSession(FakeResp(503, {}), FakeResp(200, OK))
-    assert generate("s", "u", "K", session=s) == "Hello? World"
-    assert len(s.calls) == 2
+    with pytest.raises(LLMError, match="server is busy"):
+        generate("s", "u", "K", session=s)
+    assert len(s.calls) == 1
 
 
 def test_blocked_prompt():
@@ -60,49 +60,12 @@ def test_blocked_prompt():
             FakeResp(200, {"promptFeedback": {"blockReason": "SAFETY"}})))
 
 
-def test_rate_limit_falls_back_to_the_next_model():
-    s = FakeSession(FakeResp(429, {"error": {"message": "quota"}}), FakeResp(200, OK))
-    assert generate("s", "u", "K", model="model-a", fallback_models=["model-b"], session=s) == "Hello? World"
-    assert "model-a" in s.calls[0][0] and "model-b" in s.calls[1][0]
-
-
-def test_other_errors_do_not_fall_back():
-    s = FakeSession(FakeResp(403, {"error": {"message": "x"}}), FakeResp(200, OK))
-    with pytest.raises(LLMError, match="rejected"):
-        generate("s", "u", "K", model="a", fallback_models=["b"], session=s)
-    assert len(s.calls) == 1
-
-
-def test_all_models_rate_limited_raises_the_limit_message():
-    s = FakeSession(FakeResp(429, {}), FakeResp(429, {}))
-    with pytest.raises(LLMError, match="limit") as info:
-        generate("s", "u", "K", model="a", fallback_models=["b"], session=s)
-    assert info.value.rate_limited and len(s.calls) == 2
-
-
-def test_duplicate_fallback_is_skipped():
-    s = FakeSession(FakeResp(429, {}))
+@pytest.mark.parametrize("status", [404, 429])
+def test_model_errors_are_not_retried_or_fallen_back(status):
+    s = FakeSession(FakeResp(status, {"error": {"message": "quota"}}), FakeResp(200, OK))
     with pytest.raises(LLMError):
-        generate("s", "u", "K", model="a", fallback_models=["a"], session=s)
-    assert len(s.calls) == 1
-
-
-def test_a_missing_model_switches_to_the_backup_and_is_remembered():
-    import llm
-    s = FakeSession(FakeResp(404, {"error": {"message": "not found"}}), FakeResp(200, OK),   # first call
-                    FakeResp(200, OK))                                                      # second call
-    assert generate("s", "u", "K", model="old-model", fallback_models=["new-model"], session=s) == "Hello? World"
-    assert "old-model" in s.calls[0][0] and "new-model" in s.calls[1][0]
-    assert "old-model" in llm._UNAVAILABLE
-    generate("s", "u", "K", model="old-model", fallback_models=["new-model"], session=s)
-    assert "new-model" in s.calls[2][0] and len(s.calls) == 3          # the missing model was skipped
-
-
-def test_when_every_model_is_missing_the_developer_message_is_shown():
-    s = FakeSession(FakeResp(404, {}), FakeResp(404, {}))
-    with pytest.raises(LLMError, match="update the model name") as info:
-        generate("s", "u", "K", model="a", fallback_models=["b"], session=s)
-    assert info.value.model_missing
+        generate("s", "u", "K", model="model-a", session=s)
+    assert len(s.calls) == 1 and "model-a" in s.calls[0][0]
 
 
 def test_messages_no_longer_point_at_a_sidebar_that_does_not_exist():
@@ -110,9 +73,3 @@ def test_messages_no_longer_point_at_a_sidebar_that_does_not_exist():
         with pytest.raises(LLMError) as info:
             generate("s", "u", "K", session=FakeSession(FakeResp(status, {})))
         assert "sidebar" not in str(info.value)
-
-
-def test_a_rate_limit_then_a_missing_model_still_finds_a_working_one():
-    s = FakeSession(FakeResp(429, {}), FakeResp(404, {}), FakeResp(200, OK))
-    assert generate("s", "u", "K", model="a", fallback_models=["b", "c"], session=s) == "Hello? World"
-    assert len(s.calls) == 3

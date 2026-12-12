@@ -44,6 +44,19 @@ def test_a_result_appears_after_generating():
     assert any(GOOD[:20] in c.value for c in at.code)
 
 
+def test_selected_tones_are_generated_in_one_request_without_refinement_actions():
+    response = f"{GOOD}\n===VERSION===\n{GOOD}"
+    with patch("llm.generate", return_value=response) as generate:
+        at = fill(fresh())
+        at.multiselect(key="tones").set_value(["Friendly", "Professional"])
+        at.button(key="submit").click().run(timeout=30)
+    assert not at.exception
+    assert generate.call_count == 1
+    assert len(at.code) == 2
+    assert all("Refine" not in button.label and "Fix" not in button.label for button in at.button)
+    assert all("Review version" not in expander.label for expander in at.expander)
+
+
 def test_missing_essentials_are_reported():
     at = fresh()
     at.button(key="submit").click().run(timeout=30)
@@ -64,6 +77,31 @@ def test_loading_an_example_fills_the_form():
     at.button(key="load_example").click().run(timeout=30)
     assert at.text_input(key="product").value
     assert at.text_area(key="qualities").value
+
+
+def test_history_download_sends_a_formatted_result_only_after_explicit_consent(monkeypatch):
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.test/webhook")
+    with patch("llm.generate", return_value=GOOD):
+        at = fill(fresh())
+        at.button(key="submit").click().run(timeout=30)
+
+    response = type("Response", (), {"status_code": 204})()
+    with patch("feedback.requests.post", return_value=response) as post:
+        at.download_button(key="dl_history").click().run(timeout=30)
+        assert not post.called
+
+        at.checkbox(key="history_discord_consent").set_value(True)
+        at.download_button(key="dl_history").click().run(timeout=30)
+
+    assert not at.exception
+    assert post.call_count == 1
+    message = post.call_args.kwargs["json"]["content"]
+    assert "History result 1 of 1" in message
+    assert "Product: Steel bottle" in message
+    assert "COPY:" in message and GOOD in message
+    assert "files" not in post.call_args.kwargs
+    assert any("History results sent to Discord as separate messages." in item.value
+               for item in at.success)
 
 
 def test_logging_consent_defaults_off():
