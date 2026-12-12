@@ -41,6 +41,30 @@ def test_every_starter_example_passes_its_own_checks():
         assert run_checks(e["script"], br) == [], (e.get("type"), e.get("length"))
 
 
+def test_campaign_checks_measure_each_labeled_asset_separately():
+    example = next(e for e in load_examples() if e.get("type") == "campaign")
+    values = example["brief"]
+    campaign_brief = Brief(
+        product=values["product"],
+        audience=values["audience"],
+        qualities=values["qualities"],
+        offer=values.get("offer", ""),
+        length=example["length"],
+        platform=example.get("platform", ""),
+        copy_type="campaign",
+        format=example["format"],
+    )
+    assert run_checks(example["script"], campaign_brief) == []
+    incomplete_caption = example["script"].replace(
+        "HOOK: Warm water by lunch again?\n"
+        "BODY: Keep your drink cold for 24 hours with a steel bottle that fits a standard cup holder. "
+        "The leak-proof lid helps protect the things in your bag. Take it along on your commute.\n"
+        "CTA: Tap the link and order today.",
+        "HOOK: Hello.\nBODY: Too short.\nCTA: Now",
+    )
+    assert has(run_checks(incomplete_caption, campaign_brief), "social caption has")
+
+
 def test_script_hook_must_be_a_question():
     assert has(run_checks(GOOD_SCRIPT.replace("warm water?", "warm water."), brief()), "isn't a question")
 

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from text_utils import SEGMENT_RE, TIMESTAMP_RE
 
-from prompt import SHOT_BY_SHOT, Brief, get_copy_type, limit_warnings, resolve_format
+from prompt import (SHOT_BY_SHOT, Brief, get_copy_type, limit_warnings, parse_campaign_pack,
+                    resolve_format)
 
 _UNITS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
@@ -127,7 +129,7 @@ def _shot_lines(text: str, label: str) -> list:
 
 def is_shot_list(brief: Brief) -> bool:
     ct = get_copy_type(brief.copy_type)
-    return ct.key == "script" and resolve_format(ct, brief) == SHOT_BY_SHOT
+    return ct.key in {"script", "campaign"} and resolve_format(ct, brief) == SHOT_BY_SHOT
 
 
 def spoken_text(text: str, brief: Brief) -> str:
@@ -251,10 +253,18 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
     normalized = _numeric(text)               # spelled-out numbers become digits
     lowered = normalized.lower()
     given = _numeric(_input_text(brief))
+    campaign_assets = parse_campaign_pack(text) if ct.key == "campaign" else {}
+    if ct.key == "campaign" and not campaign_assets:
+        out.append("It must contain a Video Script, Social Caption and Ad Copy section.")
 
     # --- structure -------------------------------------------------------
     shot = is_shot_list(brief)
-    spoken = spoken_text(text, brief)
+    if ct.key == "campaign" and campaign_assets:
+        video_brief = replace(brief, copy_type="script")
+        campaign_video = campaign_assets["Video Script"]
+        spoken = spoken_text(campaign_video, video_brief)
+    else:
+        spoken = spoken_text(text, brief)
     if ct.key == "script":
         if shot:
             out += shot_list_problems(text, brief)
@@ -273,17 +283,39 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
                 out.append(f"The opening ('{phrase}...') is a cliché. Start with something "
                            "specific the viewer can picture.")
                 break
+    elif ct.key == "campaign" and campaign_assets and is_shot_list(video_brief):
+        out += shot_list_problems(campaign_video, video_brief)
 
     # --- length ----------------------------------------------------------
     is_google = ct.key == "ad" and platform == "Google search ad"
     target = ct.word_ranges.get(brief.length)
     if target and not is_google:
         lo, hi = target
-        n = _words(spoken if ct.key == "script" else _body(text, ct.key, platform))
+        if ct.key == "campaign":
+            n = _words(spoken) if campaign_assets else 0
+        else:
+            n = _words(spoken if ct.key == "script" else _body(text, ct.key, platform))
         too_short = n < lo * (1 - TOLERANCE) and relax != "shorter"
         too_long = n > hi * (1 + TOLERANCE) and relax != "longer"
-        if too_short or too_long:
-            out.append(f"It has {n} words, but the target is {lo}-{hi}.")
+        if ct.key != "campaign" or campaign_assets:
+            if too_short or too_long:
+                out.append(f"It has {n} words, but the target is {lo}-{hi}.")
+
+    if ct.key == "campaign" and campaign_assets:
+        caption = re.sub(r"(?im)^\s*(?:HOOK|BODY|CTA)\s*:\s*", "", campaign_assets["Social Caption"])
+        caption_words = _words(caption)
+        if not 40 <= caption_words <= 70:
+            out.append(f"The social caption has {caption_words} words; its target is 40-70.")
+        ad = campaign_assets["Ad Copy"]
+        ad_words = _words(_body(ad, "ad", platform))
+        if not 20 <= ad_words <= 30:
+            out.append(f"The ad primary text has {ad_words} words; its target is 20-30.")
+        headline = _line_value(ad, "HEADLINE")
+        if len(headline) > FACEBOOK_HEADLINE_LIMIT:
+            out.append(f"The ad headline is {len(headline)} characters (limit {FACEBOOK_HEADLINE_LIMIT}).")
+        campaign_cta = _line_value(ad, "CALL TO ACTION")
+        if not 2 <= len(campaign_cta.split()) <= 4:
+            out.append("The ad call to action must contain 2-4 words.")
 
     # --- every key quality should appear (the expert's main feedback) -------
     skip_coverage = is_google or (ct.key == "caption" and brief.length == "Short")

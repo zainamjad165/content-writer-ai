@@ -4,12 +4,17 @@
 requests, open an issue on this project's GitHub repository.
 
 **What it handles.** What you type into the form (product, audience, benefits, offer, call
-to action and so on), the copy the AI writes, and, if you save one, your review.
+to action and so on), the copy the AI writes, and, if you save one, your review. If you
+provide a product or landing page URL, the app fetches that public webpage and extracts
+visible text such as its title, description, headings, product details and stated prices or
+offers to help build the brief.
 
 **Where it goes.**
 
 - **Google Gemini.** Your brief is sent to Google to generate the copy. The tool uses the
-  free tier, and on the free tier Google may use what is sent to improve its products.
+  free tier, and on the free tier Google may use what is sent to improve its products. Any
+  extracted page text is included with the brief sent to Gemini. The URL and extracted page
+  text are not included in the developer log or history CSV.
 - **If you make a video.** The voiceover words go to Microsoft's free text-to-speech
   service. Pictures you upload stay on the server only while the video is rendered, then
   they are deleted.

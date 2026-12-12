@@ -21,7 +21,9 @@ from video_assets import AssetError, synthesize, voice_options
 from video_render import RenderError
 from llm import DEFAULT_MODEL, LLMError, generate
 from brief_state import apply_brief
-from prompt import (COPY_TYPES, TONES, Brief, build_prompt, get_copy_type, length_hint,
+from page_context import PageFetchError, PageContext, fetch_page_context
+from prompt import (COPY_TYPES, LOCALIZATION_CHOICES, TONES, Brief, build_prompt,
+                    campaign_pack_text, get_copy_type, length_hint, parse_campaign_pack,
                     parse_versions, spoken_text)
 
 BASE_DIR = Path(__file__).parent
@@ -92,6 +94,19 @@ EXAMPLES = {
         "language": "English",
         "product_length": "Standard",
         "product_platform": "Own website",
+    },
+    "Full Campaign Pack": {
+        "product": "Steel insulated water bottle",
+        "audience": "Students and office workers who carry a bag all day",
+        "qualities": "Keeps drinks cold for 24 hours\nLeak-proof lid\nFits a standard cup holder",
+        "pain_points": "Warm water by lunch\nBottles that leak into the bag",
+        "offer": "Free delivery this week",
+        "cta": "Tap the link and order yours today",
+        "tones": ["Friendly"],
+        "language": "English",
+        "campaign_length": "30 seconds",
+        "campaign_platform": "Instagram Reels",
+        "campaign_format": "Voiceover only",
     },
 }
 
@@ -228,6 +243,15 @@ def load_example(label: str) -> None:
         st.session_state[key] = value
 
 
+def _page_suggestions(page: PageContext) -> tuple[str, str, str]:
+    qualities = [heading for heading in page.headings if heading.casefold() != page.title.casefold()]
+    if not qualities and page.description:
+        qualities = [page.description]
+    elif page.description and len(qualities) < 2:
+        qualities.append(page.description)
+    return page.title, "\n".join(qualities[:5]), "\n".join(page.offers[:3])
+
+
 def switch_type(new_label: str) -> None:
     result = st.session_state.get("result")
     if not result:
@@ -245,6 +269,7 @@ captions = {
     "Social media caption": "Instagram, Facebook, TikTok or LinkedIn",
     "Ad copy": "Facebook, Instagram or Google Search",
     "Product description": "Website, Daraz, Amazon or shop",
+    "Full Campaign Pack": "Video script, social caption and ad copy in one request",
 }
 with st.container(border=True):
     st.subheader("Step 1: Choose a format", icon=":material/tune:")
@@ -261,14 +286,64 @@ st.session_state.setdefault(f"{ct.key}_length", ct.default_length)
 for _key, _toggle in ct.toggles.items():
     st.session_state.setdefault(f"{ct.key}_{_key}", _toggle.default)
 
+# ---------- Optional page link ----------
+with st.container(border=True):
+    st.text_input(
+        "Product / Landing Page URL",
+        key="product_url",
+        placeholder="https://example.com/product",
+        help="Paste a public product page to use its visible details in your brief.",
+    )
+    if st.button("Auto-Fill from URL", key="autofill_url", icon=":material/auto_awesome:"):
+        entered_url = st.session_state.get("product_url", "").strip()
+        with st.spinner("Reading the public product page..."):
+            try:
+                page = fetch_page_context(entered_url)
+            except PageFetchError as error:
+                st.session_state["page_fetch_status"] = (entered_url, "error", str(error))
+            else:
+                st.session_state["page_context"] = page.text
+                st.session_state["page_context_url"] = entered_url
+                suggested_product, suggested_qualities, suggested_offer = _page_suggestions(page)
+                if not st.session_state.get("product"):
+                    st.session_state["product"] = suggested_product
+                if not st.session_state.get("qualities") and suggested_qualities:
+                    st.session_state["qualities"] = suggested_qualities
+                if not st.session_state.get("offer") and suggested_offer:
+                    st.session_state["offer"] = suggested_offer
+                st.session_state["page_fetch_status"] = (
+                    entered_url, "success",
+                    "Page details added. Review the suggested fields, then create your copy.",
+                )
+        st.rerun()
+    fetch_status = st.session_state.get("page_fetch_status")
+    current_url = st.session_state.get("product_url", "").strip()
+    if fetch_status and fetch_status[0] == current_url:
+        if fetch_status[1] == "success":
+            st.success(fetch_status[2])
+        else:
+            st.error(fetch_status[2])
+    st.caption("If key brief fields are blank, submitting with a URL fetches the page text automatically.")
+
 # ---------- The form ----------
 with st.form("brief"):
     st.subheader("Step 2: Tell us about your product", icon=":material/edit_note:")
-    st.caption("Start with these three essentials. Add optional details if they will help.")
-    product = st.text_input("What are you promoting?*", key="product", placeholder=PH["product"])
-    audience = st.text_input("Who is it for?*", key="audience", placeholder=PH["audience"])
-    qualities = st.text_area("Main benefits* (one per line, 2-4 works best; all are used)",
+    st.caption("Enter these details, or paste a public page link above and leave page-covered fields blank.")
+    product = st.text_input("What are you promoting?", key="product", placeholder=PH["product"])
+    audience = st.text_input("Who is it for?", key="audience", placeholder=PH["audience"])
+    qualities = st.text_area("Main benefits (one per line, 2-4 works best; all are used)",
                              key="qualities", placeholder=PH["qualities"])
+    natural_mode = st.checkbox(
+        "Zero-Cliché / Natural Mode",
+        key="natural_mode",
+        help="Avoid common AI buzzwords and keep the writing natural and conversational.",
+    )
+    target_market = st.selectbox(
+        "Target Market / Localization",
+        LOCALIZATION_CHOICES,
+        key="target_market",
+        help="Adjust local phrasing without changing product facts or converting prices.",
+    )
 
     with st.expander("More details (optional)", icon=":material/tune:"):
         offer = st.text_input("Offer or discount", key="offer", placeholder=PH["offer"])
@@ -319,60 +394,96 @@ extra = st.session_state.get("extra", "")
 toggle_values = {k: st.session_state.get(f"{ct.key}_{k}", t.default) for k, t in ct.toggles.items()}
 
 if submitted:
-    brief = Brief(
-        product=product, audience=audience, qualities=qualities.splitlines(), offer=offer,
-        language=language, length=length, tone=tones[0], platform=platform, avoid=avoid,
-        extra=extra, versions=VERSIONS, copy_type=ct.key, toggles=toggle_values,
-        keywords=keywords, format=fmt_choice, pain_points=pain_points.splitlines(),
-        shots=shots, cta=cta)
-    missing = brief.missing()
-    if missing:
-        names = {"product": "what you are promoting", "audience": "who it is for",
-                 "qualities": "the main benefits"}
-        st.warning("Please fill in: " + ", ".join(names.get(m, m) for m in missing))
-    else:
-        tone_sequence = [tone for tone in tones for _ in range(VERSIONS)]
-        prompt_brief = replace(brief, versions=len(tone_sequence))
-        angle = st.session_state.get("gen_count", 0)
-        system, user = build_prompt(prompt_brief, angle_offset=angle,
-                                   version_tones=tone_sequence)
-        items, failure = [], ""
-        with st.status(f"Creating your {ct.noun}...", expanded=True) as status:
-            st.write("✍️ Sending your brief and all writing constraints to Gemini")
+    page_url = st.session_state.get("product_url", "").strip()
+    cached_url = st.session_state.get("page_context_url", "")
+    page_context = (st.session_state.get("page_context", "")
+                    if page_url and page_url == cached_url else "")
+    page_fetch_error = ""
+    if page_url and not page_context and (not product.strip() or not audience.strip()
+                                          or not qualities.strip()):
+        with st.spinner("Reading the public product page..."):
             try:
-                text = ai(system, user, CREATIVITY)
-            except LLMError as error:
-                failure = str(error)
+                page = fetch_page_context(page_url)
+            except PageFetchError as error:
+                page_fetch_error = str(error)
             else:
-                st.session_state["gen_count"] = angle + 1
-                drafts = parse_versions(text)
-                if drafts:
-                    tone_counts = {}
-                    for index, draft in enumerate(drafts):
-                        tone = tone_sequence[min(index, len(tone_sequence) - 1)]
-                        tone_counts[tone] = tone_counts.get(tone, 0) + 1
-                        note = ""
-                        if VERSIONS > 1:
-                            note = f"{tone} · option {tone_counts[tone]}"
-                        elif len(tones) > 1:
-                            note = tone
-                        tone_brief = replace(brief, tone=tone, versions=1)
-                        items.append({"text": draft, "note": note, "brief": tone_brief})
-                        remember(items[-1])
-                    log_generation(replace(brief, tone=", ".join(tones)), [
-                        {"text": item["text"], "note": "Shown to the user"}
-                        for item in items
-                    ])
-                else:
-                    failure = "The AI returned nothing. Try again."
-            status.update(label="Done" if items else "Could not finish",
-                          state="complete" if items else "error")
-        if items:
-            st.session_state.pop("video_result", None)
-            st.session_state["result"] = {"brief": brief, "versions": items}
+                page_context = page.text
+                suggested_product, suggested_qualities, suggested_offer = _page_suggestions(page)
+                product = product.strip() or suggested_product
+                qualities = qualities.strip() or suggested_qualities
+                offer = offer.strip() or suggested_offer
+                st.session_state["page_context"] = page_context
+                st.session_state["page_context_url"] = page_url
+    if page_fetch_error:
+        st.error(page_fetch_error)
+    else:
+        brief = Brief(
+            product=product, audience=audience, qualities=qualities.splitlines(), offer=offer,
+            language=language, length=length, tone=tones[0], platform=platform, avoid=avoid,
+            extra=extra, versions=VERSIONS, copy_type=ct.key, toggles=toggle_values,
+            keywords=keywords, format=fmt_choice, pain_points=pain_points.splitlines(),
+            shots=shots, cta=cta, natural_mode=natural_mode, target_market=target_market)
+        missing = brief.missing()
+        if missing and not page_context:
+            names = {"product": "what you are promoting", "audience": "who it is for",
+                     "qualities": "the main benefits"}
+            st.warning("Please fill in: " + ", ".join(names.get(m, m) for m in missing)
+                       + " or paste a public product page URL.")
         else:
-            st.session_state.pop("result", None)
-            st.error(failure)
+            tone_sequence = [tone for tone in tones for _ in range(VERSIONS)]
+            prompt_brief = replace(brief, versions=len(tone_sequence))
+            angle = st.session_state.get("gen_count", 0)
+            system, user = build_prompt(prompt_brief, angle_offset=angle,
+                                        version_tones=tone_sequence, page_context=page_context)
+            items, failure = [], ""
+            with st.status(f"Creating your {ct.noun}...", expanded=True) as status:
+                st.write("✍️ Sending your brief and all writing constraints to Gemini")
+                try:
+                    text = ai(system, user, CREATIVITY)
+                except LLMError as error:
+                    failure = str(error)
+                else:
+                    st.session_state["gen_count"] = angle + 1
+                    drafts = parse_versions(text)
+                    if drafts:
+                        tone_counts = {}
+                        for index, draft in enumerate(drafts):
+                            assets = parse_campaign_pack(draft) if brief.copy_type == "campaign" else None
+                            if brief.copy_type == "campaign" and not assets:
+                                failure = ("The AI returned an incomplete campaign pack. "
+                                           "Please try again.")
+                                items = []
+                                break
+                            tone = tone_sequence[min(index, len(tone_sequence) - 1)]
+                            tone_counts[tone] = tone_counts.get(tone, 0) + 1
+                            note = ""
+                            if VERSIONS > 1:
+                                note = f"{tone} · option {tone_counts[tone]}"
+                            elif len(tones) > 1:
+                                note = tone
+                            tone_brief = replace(brief, tone=tone, versions=1)
+                            item_text = campaign_pack_text(assets) if assets else draft
+                            item = {"text": item_text, "note": note, "brief": tone_brief}
+                            if assets:
+                                item["assets"] = assets
+                            items.append(item)
+                        if items and not failure:
+                            for item in items:
+                                remember(item)
+                            log_generation(replace(brief, tone=", ".join(tones)), [
+                                {"text": item["text"], "note": "Shown to the user"}
+                                for item in items
+                            ])
+                    else:
+                        failure = "The AI returned nothing. Try again."
+                status.update(label="Done" if items else "Could not finish",
+                              state="complete" if items else "error")
+            if items:
+                st.session_state.pop("video_result", None)
+                st.session_state["result"] = {"brief": brief, "versions": items}
+            else:
+                st.session_state.pop("result", None)
+                st.error(failure)
 
 # ---------- Result ----------
 result = st.session_state.get("result")
@@ -385,10 +496,16 @@ if result:
     for idx, item in enumerate(list(items)):
         vbrief = item.get("brief", brief)
         n = idx + 1
-        copy = item["text"]
         note = f"  ·  {item['note']}" if item["note"] else ""
-        st.markdown(f"**Version {n}**{note}")
-        st.code(copy, language=None, wrap_lines=True)
+        if item.get("assets"):
+            st.markdown(f"**Campaign pack {n}**{note}")
+            for asset_label in ("Video Script", "Social Caption", "Ad Copy"):
+                with st.container(border=True):
+                    st.markdown(f"**{asset_label}**")
+                    st.code(item["assets"][asset_label], language=None, wrap_lines=True)
+        else:
+            st.markdown(f"**Version {n}**{note}")
+            st.code(item["text"], language=None, wrap_lines=True)
 
     # Reuse the same brief for another format.
     st.divider()
@@ -409,6 +526,9 @@ if result:
                           key="video_version")
     vchosen = items[picked]
     video_brief = vchosen.get("brief", brief)
+    video_text = vchosen.get("assets", {}).get("Video Script", vchosen["text"])
+    if video_brief.copy_type == "campaign":
+        video_brief = replace(video_brief, copy_type="script")
     uploads = st.file_uploader(f"Your product pictures (optional, up to {MAX_IMAGES}; JPG, PNG, WebP)",
                                type=["jpg", "jpeg", "png", "webp"], accept_multiple_files=True,
                                key="video_images")
@@ -439,7 +559,7 @@ if result:
     voice_label_lower = voice_label.lower()
     voice_gender = "Male" if ("male" in voice_label_lower and "female" not in voice_label_lower) else "Female"
 
-    sample_text = (spoken_text(vchosen["text"], video_brief) or
+    sample_text = (spoken_text(video_text, video_brief) or
                    "Here's how your voiceover will sound. Clear, natural, and easy to follow.").strip()
     if len(sample_text) > 180:
         sample_text = sample_text[:180].rsplit(" ", 1)[0] + "..."
@@ -452,14 +572,15 @@ if result:
                 synthesize(sample_text, voice_name, preview_path, rate=voice_rate)
                 preview_bytes = preview_path.read_bytes()
             st.audio(preview_bytes, format="audio/mp3")
+            st.caption(f"Voice preview text: {sample_text}")
         except AssetError as err:
             st.warning(str(err))
         finally:
             shutil.rmtree(preview_dir, ignore_errors=True)
-    has_on_screen_text = bool(parse_shot_list(vchosen["text"]))
+    has_on_screen_text = bool(parse_shot_list(video_text))
     want_captions = st.checkbox("Show captions of the voiceover", value=not has_on_screen_text,
                                 key=f"video_captions_{picked}")
-    video_request = VideoRequest(text=vchosen["text"], brief=video_brief, images=pictures,
+    video_request = VideoRequest(text=video_text, brief=video_brief, images=pictures,
                                  voice=want_voice, voice_gender=voice_gender,
                                  voice_name=voice_name, voice_rate=voice_rate,
                                  captions=want_captions)
@@ -499,7 +620,8 @@ if result:
                     bar.empty()
     ready = st.session_state.get("video_result")
     if ready:
-        st.video(ready["bytes"], format="video/mp4")
+        st.video(ready["bytes"], format="video/mp4",
+                 alt="Vertical product video made from the selected script")
         st.download_button("⬇️ Download the video (.mp4)", ready["bytes"],
                            "content-writer-ai-video.mp4", "video/mp4", key="dl_video")
         st.caption(f"{ready['seconds']:.0f} seconds, vertical 720 x 1280.")
@@ -548,6 +670,19 @@ if data:
     st.download_button("⬇️ Download all reviews (CSV)", data, "feedback.csv", "text/csv")
     st.caption("On the free hosted version, saved reviews can disappear when the app restarts, "
                "so download them regularly.")
+
+with st.expander("How Content Writer AI works"):
+    st.markdown(
+        "1. **Share a brief.** Enter your product, audience and benefits, or paste a public "
+        "product-page URL. If key fields are blank, the app fetches that page's visible text "
+        "and uses it as source context.\n"
+        "2. **Build one prompt.** The app combines your details, writing rules, relevant examples, "
+        "format and length requirements, plus any natural-mode and localization choices.\n"
+        "3. **Generate once.** Gemini receives that complete prompt in one request. A Full Campaign "
+        "Pack returns a video script, social caption and ad copy together.\n"
+        "4. **Use your results.** Copy each asset, send the campaign's video script to the video "
+        "builder, or revisit the results in this session's history."
+    )
 
 PRIVACY_FILE = BASE_DIR / "PRIVACY.md"
 if PRIVACY_FILE.exists():

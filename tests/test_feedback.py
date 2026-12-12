@@ -152,6 +152,33 @@ def test_brief_lines_only_show_fields_that_exist_for_the_type_and_mark_empty_one
     assert "Keywords: kurta" in product and "Call to action" not in product
 
 
+def test_brief_lines_include_localization_and_natural_mode_settings():
+    lines = "\n".join(brief_lines(a_brief(
+        target_market="South Asia / Pakistan",
+        natural_mode=True,
+    )))
+    assert "Target market / localization: South Asia / Pakistan" in lines
+    assert "Zero-Cliché / Natural Mode: on" in lines
+
+
+def test_campaign_history_export_keeps_all_assets_in_one_labeled_result():
+    pack = (
+        "===VIDEO SCRIPT===\nVideo\n\n"
+        "===SOCIAL CAPTION===\nCaption\n\n"
+        "===AD COPY===\nAd"
+    )
+    messages = history_messages("abc123", [{
+        "time": "now",
+        "brief": a_brief(copy_type="campaign", format="Voiceover only"),
+        "note": "",
+        "text": pack,
+    }])
+    assert len(messages) == 1
+    assert all(marker in messages[0] for marker in (
+        "===VIDEO SCRIPT===", "===SOCIAL CAPTION===", "===AD COPY===",
+    ))
+
+
 def test_generation_messages_contain_the_brief_and_returned_versions_without_check_results():
     versions = [{"text": "Version one text?", "note": "Friendly"},
                 {"text": "Version two text?", "note": "Professional", "problems": ["Offer missing."]}]

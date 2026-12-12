@@ -7,11 +7,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from streamlit.testing.v1 import AppTest
 
 from llm import LLMError
+from page_context import PageContext, PageFetchError
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 
 GOOD = ("Why settle for warm water? This steel bottle keeps drinks cold for 24 hours and the lid "
         "never leaks, so your bag stays dry. Get free delivery today. Tap the link and order now.")
+
+CAMPAIGN_RESPONSE = (
+    "===VIDEO SCRIPT===\nA short spoken script for the video builder.\n\n"
+    "===SOCIAL CAPTION===\nHOOK: A direct hook.\nBODY: The coordinated product details.\n"
+    "CTA: Learn more.\n\n"
+    "===AD COPY===\nHEADLINE: Cold water all day\nPRIMARY TEXT: The product details for the ad.\n"
+    "CALL TO ACTION: Shop Now"
+)
+
+PAGE = PageContext(
+    title="Steel insulated bottle",
+    description="Keeps drinks cold and fits a standard cup holder.",
+    headings=["Steel insulated bottle", "Keeps drinks cold", "Leak-proof lid"],
+    offers=["Free delivery this week"],
+    visible_text="Steel insulated bottle. Keeps drinks cold. Leak-proof lid. Free delivery this week.",
+    text=("Page title: Steel insulated bottle\n"
+          "Visible page text: Keeps drinks cold. Leak-proof lid. Free delivery this week."),
+)
 
 
 def fresh():
@@ -77,6 +96,77 @@ def test_loading_an_example_fills_the_form():
     at.button(key="load_example").click().run(timeout=30)
     assert at.text_input(key="product").value
     assert at.text_area(key="qualities").value
+
+
+def test_campaign_pack_uses_one_request_and_sends_only_its_video_asset_to_the_builder():
+    captured = {}
+
+    def fake_plan(request):
+        captured["text"] = request.text
+        captured["copy_type"] = request.brief.copy_type
+        return []
+
+    with patch("llm.generate", return_value=CAMPAIGN_RESPONSE) as generate, \
+            patch("video_pipeline.build_plan", side_effect=fake_plan):
+        at = fresh()
+        at.radio(key="copy_type_label").set_value("Full Campaign Pack").run()
+        fill(at)
+        at.button(key="submit").click().run(timeout=30)
+
+    assert not at.exception
+    assert generate.call_count == 1
+    assert len(at.code) == 3
+    assert [code.value for code in at.code] == [
+        "A short spoken script for the video builder.",
+        "HOOK: A direct hook.\nBODY: The coordinated product details.\nCTA: Learn more.",
+        "HEADLINE: Cold water all day\nPRIMARY TEXT: The product details for the ad.\n"
+        "CALL TO ACTION: Shop Now",
+    ]
+    assert captured == {
+        "text": "A short spoken script for the video builder.",
+        "copy_type": "script",
+    }
+    history_text = at.session_state["history"][0]["text"]
+    assert "===VIDEO SCRIPT===" in history_text
+    assert "===SOCIAL CAPTION===" in history_text and "===AD COPY===" in history_text
+
+
+def test_url_autofill_updates_brief_fields_and_keeps_page_context():
+    with patch("page_context.fetch_page_context", return_value=PAGE):
+        at = fresh()
+        at.text_input(key="product_url").set_value("https://shop.example/product").run()
+        at.button(key="autofill_url").click().run(timeout=30)
+
+    assert not at.exception
+    assert at.text_input(key="product").value == "Steel insulated bottle"
+    assert at.text_area(key="qualities").value == "Keeps drinks cold\nLeak-proof lid"
+    assert at.session_state["page_context"] == PAGE.text
+    assert at.success
+
+
+def test_url_only_brief_fetches_page_text_and_generates_in_one_request():
+    with patch("page_context.fetch_page_context", return_value=PAGE), \
+            patch("llm.generate", return_value=GOOD) as generate:
+        at = fresh()
+        at.text_input(key="product_url").set_value("https://shop.example/product").run()
+        at.button(key="submit").click().run(timeout=30)
+
+    assert not at.exception
+    assert generate.call_count == 1
+    assert "Steel insulated bottle" in generate.call_args.args[1]
+    assert PAGE.text in generate.call_args.args[1]
+    assert any(GOOD[:20] in code.value for code in at.code)
+
+
+def test_url_autofill_shows_a_friendly_error_for_blocked_or_unreachable_pages():
+    with patch("page_context.fetch_page_context",
+               side_effect=PageFetchError("That address is blocked.")):
+        at = fresh()
+        at.text_input(key="product_url").set_value("http://127.0.0.1/").run()
+        at.button(key="autofill_url").click().run(timeout=30)
+
+    assert not at.exception
+    assert any("address is blocked" in error.value for error in at.error)
 
 
 def test_history_download_sends_a_formatted_result_only_after_explicit_consent(monkeypatch):

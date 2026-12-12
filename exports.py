@@ -41,7 +41,11 @@ def summary_lines(brief: Brief) -> list:
     if fmt:
         lines.append(f"Format: {fmt}")
     lines += [f"Product: {brief.product}", f"Audience: {brief.audience}", f"Tone: {brief.tone}",
-              f"Length: {brief.length}", f"Platform: {brief.platform}"]
+              f"Length: {brief.length}", f"Platform: {brief.platform}",
+              f"Target market / localization: "
+              f"{getattr(brief, 'target_market', 'Global / Neutral English')}",
+              f"Zero-Cliché / Natural Mode: "
+              f"{'on' if getattr(brief, 'natural_mode', False) else 'off'}"]
     if brief.offer.strip():
         lines.append(f"Offer: {brief.offer.strip()}")
     return lines
@@ -110,7 +114,7 @@ def to_docx(items: list, brief: Brief) -> bytes | None:
 
 
 HISTORY_COLUMNS = ["time", "type", "format", "tone", "language", "length", "platform", "product",
-                   "audience", "note", "text"]
+                   "audience", "note", "target_market", "natural_mode", "text"]
 
 
 def history_csv(history: list) -> bytes:
@@ -124,6 +128,9 @@ def history_csv(history: list) -> bytes:
         writer.writerow({
             "time": entry["time"], "type": ct.label, "format": resolve_format(ct, b), "tone": b.tone,
             "language": b.language, "length": b.length, "platform": b.platform, "product": b.product,
-            "audience": b.audience, "note": entry.get("note", ""), "text": entry["text"],
+            "audience": b.audience, "note": entry.get("note", ""),
+            "target_market": getattr(b, "target_market", "Global / Neutral English"),
+            "natural_mode": "yes" if getattr(b, "natural_mode", False) else "no",
+            "text": entry["text"],
         })
     return ("\ufeff" + buffer.getvalue()).encode("utf-8")      # BOM so Excel reads Urdu correctly

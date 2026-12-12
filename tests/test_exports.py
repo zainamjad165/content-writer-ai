@@ -1,14 +1,18 @@
 import csv
 import io
 import sys
+from dataclasses import fields
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from brief_state import brief_to_state
 from exports import history_csv, parse_shot_list, summary_lines, to_docx, to_markdown, to_text
-from prompt import Brief
+from feedback import brief_lines
+from prompt import Brief, LOCALIZATION_CHOICES, build_prompt
 
 SHOT = """0-3s
 VISUAL: Runner slams a shoe on a wet rock.
@@ -93,3 +97,47 @@ def test_word_export_has_headings_a_shot_table_and_paragraphs():
 def test_word_export_is_skipped_when_python_docx_is_missing(monkeypatch):
     monkeypatch.setitem(sys.modules, "docx", None)
     assert to_docx(items(), shot_brief()) is None
+
+
+def test_campaign_pack_history_csv_keeps_all_assets_and_prompt_preferences():
+    campaign = shot_brief(
+        copy_type="campaign",
+        format="Voiceover only",
+        natural_mode=True,
+        target_market="UK",
+    )
+    pack = (
+        "===VIDEO SCRIPT===\nVideo copy\n\n"
+        "===SOCIAL CAPTION===\nCaption copy\n\n"
+        "===AD COPY===\nAd copy"
+    )
+    history = [{"time": "now", "brief": campaign, "note": "", "text": pack}]
+    rows = list(csv.DictReader(io.StringIO(history_csv(history).decode("utf-8-sig"))))
+    assert rows[0]["type"] == "Full Campaign Pack"
+    assert rows[0]["target_market"] == "UK" and rows[0]["natural_mode"] == "yes"
+    assert rows[0]["text"] == pack
+
+
+def test_pre_localization_history_briefs_remain_usable_everywhere():
+    current = shot_brief()
+    values = {field.name: getattr(current, field.name)
+              for field in fields(Brief) if field.init}
+    values["qualities_clean"] = current.qualities_clean
+    values["pain_points_clean"] = current.pain_points_clean
+    legacy = SimpleNamespace(**values)
+
+    assert "Target market / localization: Global / Neutral English" in summary_lines(legacy)
+    assert "Zero-Cliché / Natural Mode: off" in summary_lines(legacy)
+    assert brief_to_state(legacy)["target_market"] == LOCALIZATION_CHOICES[0]
+    assert brief_to_state(legacy)["natural_mode"] is False
+    assert "Target market / localization: Global / Neutral English" in brief_lines(legacy)
+
+    rows = list(csv.DictReader(io.StringIO(history_csv([{
+        "time": "now", "brief": legacy, "note": "", "text": "old result",
+    }]).decode("utf-8-sig"))))
+    assert rows[0]["target_market"] == LOCALIZATION_CHOICES[0]
+    assert rows[0]["natural_mode"] == "no"
+
+    system, user = build_prompt(legacy, rules="rules", examples=[])
+    assert "clear, broadly understood English" in system
+    assert "Zero-Cliché / Natural Mode: off" in user

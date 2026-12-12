@@ -154,7 +154,11 @@ def brief_lines(brief: Brief) -> list:
     if ct.supports_cta:
         lines.append(f"Call to action: {val(brief.cta)}")
     lines += [f"Length: {val(brief.length)}",
-              f"Tone: {val(brief.tone)}", f"Platform: {val(brief.platform)}"]
+              f"Tone: {val(brief.tone)}", f"Platform: {val(brief.platform)}",
+              f"Target market / localization: "
+              f"{val(getattr(brief, 'target_market', 'Global / Neutral English'))}",
+              f"Zero-Cliché / Natural Mode: "
+              f"{'on' if getattr(brief, 'natural_mode', False) else 'off'}"]
     if ct.formats:
         lines.append(f"Shots they can film: {val(brief.shots)}")
     for key, toggle in ct.toggles.items():
