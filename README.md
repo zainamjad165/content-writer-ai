@@ -11,6 +11,7 @@ relevant examples, along with explicit length, claim, benefit and formatting con
 - Social captions for Instagram, Facebook, TikTok, LinkedIn
 - Facebook / Instagram and Google Search ad copy with character-limit checks
 - Product descriptions for websites, Daraz, Amazon and social shops
+- Five-slide Instagram carousels and connected X / Twitter threads
 - Short vertical MP4 videos from any approved script, with a free English voiceover
   (pick the voice and speed, and preview it before you build), optional uploaded
   product pictures, or clean text cards
@@ -59,13 +60,25 @@ the app. For local development, copy `.streamlit/secrets.toml.example` to
 `.streamlit/secrets.toml` and fill in the values. The actual secrets file is Git-ignored.
 Supabase credentials are read from Streamlit secrets, not `.env`.
 
-Visitors first land on a separate sign-in/sign-up screen. Signing in or creating an account
-opens the workspace; visitors can also choose **Continue as guest** to open it without an
-account. When Supabase is configured, signed-in users' history, brief metadata, generated
-output, and reviews are stored in their account and restored when they log in again. Guests
-can still use the generator, previews, video builder, and exports; guest history is temporary
-to the current app session and is not saved to an account. Supabase account storage uses its
-free tier; its limits and availability are set by Supabase and may change.
+Visitors first land on the separate **Login / Signup** page. After signing in or choosing
+**Continue as guest**, the studio navigation keeps the workflow on six pages: **Step 1**
+(format and core brief), **Step 2** (optional details and creation), **Script Output**,
+**Video Maker**, and **Saved History**. Login and signup remain available from the app's
+landing page and the workspace **Sign In** action, but do not appear in the top navigation.
+Core brief values and generated results stay in Streamlit session state as users move between
+pages.
+
+When Supabase is configured, signed-in users' history, brief metadata, generated output, and
+reviews are stored in their account and restored when they log in again. Guests can still use
+the generator, previews, video builder, and exports; guest history is temporary to the current
+app session and is not saved to an account. Supabase account storage uses its free tier; its
+limits and availability are set by Supabase and may change.
+
+The **Script Output** and **Video Maker** pages keep their preview frames and controls visible
+before the first generation, with clear empty states. **Saved History** provides history and
+review exports and lets users load a previous brief back into Step 1. MP4 downloads contain
+the original rendered video (720 × 1280); the responsive in-page preview does not resize the
+downloaded file.
 
 The `keep-awake` GitHub Action pings the app every 6 hours so visitors never see the
 Streamlit sleep screen.

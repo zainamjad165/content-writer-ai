@@ -1,54 +1,85 @@
 """Stitch-inspired styling shared by the Streamlit app."""
+from pathlib import Path
+
 import streamlit as st
+
+ASSETS_DIR = Path(__file__).parent / "assets"
+LOGO_PATH = ASSETS_DIR / "logo.png"
+FAVICON_PATH = ASSETS_DIR / "favicon.png"
 
 
 def inject_stitch_styles() -> None:
     st.markdown(
         """
         <style>
+        .stApp {
+            background: #F7FAF8;
+            color: #181C1C;
+        }
+
         [data-testid="stMainBlockContainer"] {
             max-width: 1360px;
             padding-left: 24px;
             padding-right: 24px;
         }
 
+        nav[aria-label="App pages"] a {
+            border-radius: 8px;
+            color: #424746;
+            font-family: "Instrument Sans", sans-serif;
+            font-weight: 500;
+            min-height: 40px;
+        }
+
+        nav[aria-label="App pages"] a[aria-current="page"] {
+            background: #EEF2FF !important;
+            border: 1px solid #4F46E5;
+            color: #4F46E5 !important;
+            font-weight: 600;
+        }
+
         h1, h2, h3, h4 {
+            font-family: "Alata", sans-serif;
+            font-weight: 400;
             letter-spacing: -0.02em;
+        }
+
+        p, label, input, textarea, button {
+            font-family: "Instrument Sans", sans-serif;
         }
 
         .st-key-auth-page {
             max-width: 440px;
-            margin: 6vh auto 48px;
+            margin: 4vh auto 48px;
             text-align: center;
         }
 
         .st-key-auth-page h1 {
-            font-size: 24px;
+            font-size: 36px;
             font-weight: 400;
         }
 
         .st-key-auth-brand-mark {
-            width: 48px;
-            min-height: 48px;
+            width: 64px;
+            min-height: 64px;
             margin: 0 auto 12px;
-            display: grid;
-            place-items: center;
-            border-radius: 12px;
-            background: #005C55;
-            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
 
-        .st-key-auth-brand-mark [data-testid="stMarkdownContainer"] {
-            font-size: 26px;
-            line-height: 1;
+        .st-key-auth-brand-mark img {
+            width: 64px;
+            height: 64px;
+            object-fit: contain;
         }
 
         .st-key-auth-card {
             width: 100%;
             background: #ffffff;
             border: 1px solid #BDC9C6;
-            border-radius: 12px;
-            padding: 20px 24px;
+            border-radius: 16px;
+            padding: 24px;
             text-align: left;
         }
 
@@ -59,10 +90,10 @@ def inject_stitch_styles() -> None:
         }
 
         .st-key-workspace-header {
-            background: #ffffff;
             border-bottom: 1px solid #BDC9C6;
             padding: 8px 0 16px;
             margin-bottom: 24px;
+            background: #FFFFFF;
         }
 
         .st-key-workspace-header h3 {
@@ -71,7 +102,7 @@ def inject_stitch_styles() -> None:
 
         .st-key-format-card [data-testid="stRadioGroup"] {
             display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 8px;
         }
 
@@ -102,12 +133,12 @@ def inject_stitch_styles() -> None:
         }
 
         .st-key-format-card [data-testid="stRadioGroup"] > div[data-selected="true"] {
-            border: 2px solid #005C55;
-            background: #D9E5E2;
+            border: 2px solid #4F46E5;
+            background: #EEF2FF;
         }
 
         .st-key-format-card [data-testid="stRadioGroup"] > div:hover {
-            border-color: #005C55;
+            border-color: #4F46E5;
         }
 
         .st-key-format-card [data-testid="stRadioGroup"] > div[data-selected="true"] [data-testid="stRadioOption"] {
@@ -127,6 +158,14 @@ def inject_stitch_styles() -> None:
             border-radius: 12px;
         }
 
+        .st-key-optional-details-card,
+        .st-key-step2-core-summary {
+            background: #ffffff;
+            border: 1px solid #BDC9C6;
+            border-radius: 12px;
+            padding: 16px;
+        }
+
         .st-key-brief div[data-testid="stForm"] {
             background: #ffffff;
             border: 1px solid #BDC9C6;
@@ -134,8 +173,52 @@ def inject_stitch_styles() -> None:
             padding: 20px;
         }
 
+        [class*="st-key-platform-preview-"] {
+            background: #FFFFFF;
+            border: 1px solid #BDC9C6;
+            border-radius: 12px;
+            padding: 16px;
+        }
+
+        .st-key-output-card [data-testid="stCodeBlock"] {
+            background: #F1F4F3;
+            border-radius: 8px;
+            font-family: "Source Code Pro", monospace;
+        }
+
+        .st-key-video-card [data-testid="stVideo"] {
+            max-width: 320px;
+            margin: 0 auto;
+            overflow: hidden;
+            border-radius: 12px;
+        }
+
+        .st-key-history-item {
+            background: #FFFFFF;
+            border: 1px solid #BDC9C6;
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 12px;
+        }
+
         [data-testid="stSidebar"] {
             border-right: 1px solid #BDC9C6;
+        }
+
+        .st-key-video-preview-empty {
+            min-height: 240px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            background: #F1F4F3;
+            border: 1px dashed #BDC9C6;
+            border-radius: 12px;
+            padding: 24px;
+        }
+
+        [data-testid="stTabs"] button {
+            transition: color 120ms ease-out, border-color 120ms ease-out;
         }
 
         button[kind="primary"] {
@@ -160,6 +243,23 @@ def inject_stitch_styles() -> None:
 
             .st-key-format-card [data-testid="stRadioGroup"] {
                 grid-template-columns: 1fr;
+            }
+
+            .st-key-auth-page h1 {
+                font-size: 28px;
+            }
+
+            [data-testid="stHorizontalBlock"] {
+                gap: 12px;
+                flex-wrap: wrap;
+            }
+
+            [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+                min-width: 100% !important;
+            }
+
+            .st-key-workspace-header [data-testid="stHorizontalBlock"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+                min-width: 0 !important;
             }
         }
         </style>

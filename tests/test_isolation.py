@@ -31,6 +31,8 @@ def test_a_developers_dotenv_is_ignored_by_the_tests(real_looking_dotenv):
         at.text_input(key="product").set_value("Steel bottle")
         at.text_input(key="audience").set_value("Students")
         at.text_area(key="qualities").set_value("Keeps cold")
+        at.run(timeout=30)
+        at.button(key="next_step_2").click().run(timeout=30)
         at.button(key="submit").click().run(timeout=30)
     assert not at.exception                                   # no Discord post was attempted
     assert not any("sent to the developer" in i.value for i in at.sidebar.info)
@@ -66,8 +68,12 @@ def test_a_saved_reviews_file_changes_the_page_only_when_it_is_the_configured_on
     monkeypatch.setenv("FEEDBACK_FILE", str(reviews))
     at = AppTest.from_file(APP)
     at.session_state["workspace_mode"] = "guest"
-    assert len(at.run(timeout=30).get("download_button")) == 1
+    at.run(timeout=30)
+    at.button(key="open_history").click().run(timeout=30)
+    assert len(at.get("download_button")) == 1
     monkeypatch.setenv("FEEDBACK_FILE", str(tmp_path / "does-not-exist.csv"))
     at = AppTest.from_file(APP)
     at.session_state["workspace_mode"] = "guest"
-    assert len(at.run(timeout=30).get("download_button")) == 0
+    at.run(timeout=30)
+    at.button(key="open_history").click().run(timeout=30)
+    assert len(at.get("download_button")) == 0

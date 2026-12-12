@@ -256,6 +256,35 @@ COPY_TYPES: dict = {
             "Plain-language specs: open with the most important fact, explained simply.",
         )},
     ),
+    "carousel": CopyType(
+        key="carousel",
+        label="Carousel / Thread",
+        noun="carousel / thread",
+        lengths={"5 slides": "exactly 5 slides, each 15-35 words"},
+        default_length="5 slides",
+        platforms=["Instagram Carousel", "X / Twitter Thread"],
+        output_format={"*": (
+            "Return exactly five slides, in order, using these exact headings on their own lines:\n"
+            "SLIDE 1 | HOOK\n"
+            "(opening hook and customer problem)\n"
+            "SLIDE 2 | THE PROBLEM\n"
+            "(one specific customer problem)\n"
+            "SLIDE 3 | THE BENEFIT\n"
+            "(supported product benefit)\n"
+            "SLIDE 4 | THE DETAILS\n"
+            "(another supported benefit or the buyer-provided offer)\n"
+            "SLIDE 5 | CTA\n"
+            "(clear call to action)\n"
+            "Each slide must contain 15-35 words. Do not add any text before, between, or after slides."
+        )},
+        length_label="Slides",
+        angles={"*": (
+            "Lead with a vivid, relatable customer moment, then build to the solution.",
+            "Lead with a direct question, then reveal one useful detail per slide.",
+            "Lead with the strongest supported product benefit and explain why it matters.",
+        )},
+        supports_cta=True,
+    ),
     "campaign": CopyType(
         key="campaign",
         label="Full Campaign Pack",
@@ -353,6 +382,37 @@ def spoken_text(text: str, brief: Brief) -> str:
     if is_shot_list(brief):
         return " ".join(_shot_lines(text, "VOICEOVER"))
     return text
+
+
+def parse_carousel_slides(text: str) -> list[dict]:
+    """Parse the five labeled slide sections returned by the Carousel / Thread format."""
+    clean = (text or "").strip()
+    if clean.startswith("```") and clean.endswith("```"):
+        clean = re.sub(r"^```[^\r\n]*\r?\n|\r?\n```$", "", clean).strip()
+    marker = re.compile(r"^\s*SLIDE\s+(\d+)\s*\|\s*([^\r\n]+)\s*$",
+                        re.IGNORECASE | re.MULTILINE)
+    matches = list(marker.finditer(clean))
+    if len(matches) != 5 or [int(match.group(1)) for match in matches] != [1, 2, 3, 4, 5]:
+        return []
+    if clean[:matches[0].start()].strip():
+        return []
+    slides = []
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(clean)
+        content = clean[match.end():end].strip()
+        if not content:
+            return []
+        slides.append({
+            "number": int(match.group(1)),
+            "title": match.group(2).strip(),
+            "text": content,
+        })
+    return slides
+
+
+def numbered_thread_text(slides: list[dict[str, str]]) -> str:
+    """Format parsed slides as a numbered thread for one-step copying."""
+    return "\n\n".join(f"{slide['number']}/5 {slide['text']}" for slide in slides)
 
 
 def _read(path: Path) -> str:
@@ -540,6 +600,11 @@ def _validation_constraints(brief: Brief, ct: CopyType, platform: str, fmt: str,
             "The AD COPY HEADLINE must be at most 40 characters, including spaces and punctuation.",
             "The AD COPY CALL TO ACTION must be 2-4 words.",
         ]
+    if ct.key == "carousel":
+        lines.append(
+            "Return exactly five slides in the required order, with 15-35 words per slide. "
+            "Use each exact slide heading once and include no extra sections."
+        )
     if is_shot_list(brief):
         seconds = re.match(r"\s*(\d+)\s*sec", brief.length or "", re.IGNORECASE)
         if seconds:

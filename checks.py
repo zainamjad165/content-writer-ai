@@ -36,6 +36,9 @@ PRODUCT_TITLE_LIMIT = 70
 
 EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
+CAROUSEL_SLIDE_LABEL_RE = re.compile(
+    r"^\s*SLIDE\s+\d+\s*\|[^\r\n]*$", re.IGNORECASE | re.MULTILINE,
+)
 SENTENCE_END_RE = re.compile(r"[.!?؟۔]")
 LABEL_NUMBER_RE = re.compile(r"^\s*(HEADLINE|DESCRIPTION)\s*\d+\s*:", re.IGNORECASE | re.MULTILINE)
 PRICE_RE = re.compile(
@@ -356,7 +359,10 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
 
     # --- honesty: the brief is the only source of facts -------------------
     # Labels ("HEADLINE 1:", "0-3s") are not facts, and neither are camera directions.
-    unlabeled = LABEL_NUMBER_RE.sub("", _numeric(copy_text(text, brief)))
+    unlabeled_text = copy_text(text, brief)
+    if ct.key == "carousel":
+        unlabeled_text = CAROUSEL_SLIDE_LABEL_RE.sub("", unlabeled_text)
+    unlabeled = LABEL_NUMBER_RE.sub("", _numeric(unlabeled_text))
     extra_numbers = sorted(set(NUMBER_RE.findall(unlabeled)) - set(NUMBER_RE.findall(given)),
                            key=lambda x: float(x.replace(",", ".")))
     if extra_numbers:

@@ -6,11 +6,18 @@ import hmac
 import streamlit as st
 
 from app_config import get_setting, load_dotenv
-from app_routes import WELCOME_PAGE, WORKSPACE_PAGE
-from ui import inject_stitch_styles
+from app_routes import (
+    HISTORY_PAGE,
+    OUTPUT_PAGE,
+    STEP2_PAGE,
+    VIDEO_PAGE,
+    WELCOME_PAGE,
+    WORKSPACE_PAGE,
+)
+from ui import FAVICON_PATH, inject_stitch_styles
 
 load_dotenv()
-st.set_page_config(page_title="Content Writer AI", page_icon=":material/edit_note:", layout="wide")
+st.set_page_config(page_title="Content Writer AI", page_icon=str(FAVICON_PATH), layout="wide")
 inject_stitch_styles()
 
 
@@ -31,9 +38,14 @@ def password_gate() -> None:
 
 password_gate()
 
-has_workspace_access = (
-    bool(st.session_state.get("auth_user"))
-    or st.session_state.get("workspace_mode") == "guest"
-)
-pages = [WORKSPACE_PAGE, WELCOME_PAGE] if has_workspace_access else [WELCOME_PAGE, WORKSPACE_PAGE]
-st.navigation(pages, position="hidden").run()
+st.navigation(
+    [
+        WELCOME_PAGE,
+        WORKSPACE_PAGE,
+        STEP2_PAGE,
+        OUTPUT_PAGE,
+        VIDEO_PAGE,
+        HISTORY_PAGE,
+    ],
+    position="top",
+).run()

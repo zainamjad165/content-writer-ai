@@ -89,6 +89,23 @@ def test_numbers_not_in_brief_are_flagged_but_brief_numbers_pass():
     assert not has(run_checks(GOOD_SCRIPT, brief()), "numbers")
 
 
+def test_carousel_slide_numbers_are_format_labels_not_unsupported_product_facts():
+    carousel = "\n".join(
+        f"SLIDE {index} | {title}\n"
+        "This steel bottle keeps drinks cold for 24 hours and offers free delivery. "
+        "Tap the link to order yours today."
+        for index, title in enumerate(
+            ["HOOK", "THE PROBLEM", "THE BENEFIT", "THE DETAILS", "CTA"], start=1)
+    )
+    carousel_brief = brief(copy_type="carousel", platform="Instagram Carousel", length="5 slides")
+    assert not has(run_checks(carousel, carousel_brief), "numbers that aren't")
+    assert has(
+        run_checks(carousel.replace("SLIDE 3 | THE BENEFIT", "SLIDE 3 | THE BENEFIT\n48%"),
+                   carousel_brief),
+        "numbers that aren't in your brief (48)",
+    )
+
+
 def test_missing_offer_is_flagged():
     b = brief(offer="15% off first order")
     assert has(run_checks(GOOD_SCRIPT, b), "seems to be missing")

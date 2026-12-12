@@ -1,0 +1,20 @@
+[
+  {
+    "type": "carousel",
+    "platform": "Instagram Carousel",
+    "length": "5 slides",
+    "language": "English",
+    "brief": {
+      "product": "Steel insulated water bottle",
+      "audience": "Students and office workers",
+      "qualities": [
+        "Keeps drinks cold for 24 hours",
+        "Leak-proof lid keeps bags dry",
+        "Fits a standard cup holder"
+      ],
+      "offer": "Free delivery this week",
+      "cta": "Tap the link and order yours today"
+    },
+    "script": "SLIDE 1 | HOOK\nStill finding warm water by lunchtime? A long day should not mean settling for a lukewarm drink.\nSLIDE 2 | THE PROBLEM\nA loose lid can turn your bag into a mess before you even reach class or work.\nSLIDE 3 | THE BENEFIT\nThis steel bottle keeps drinks cold for 24 hours, so a refreshing sip is there when you need it.\nSLIDE 4 | THE DETAILS\nThe leak-proof lid helps keep your bag dry, and the bottle fits a standard cup holder.\nSLIDE 5 | CTA\nKeep your drink close through a busy day. Free delivery this week. Tap the link and order yours today."
+  }
+]

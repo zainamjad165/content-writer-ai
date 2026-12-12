@@ -4,8 +4,9 @@ from __future__ import annotations
 import streamlit as st
 
 import auth
-from app_routes import WELCOME_PAGE, WORKSPACE_PAGE
+from app_routes import HISTORY_PAGE, WELCOME_PAGE, WORKSPACE_PAGE
 from auth import SupabaseConfig, SupabaseError
+from ui import LOGO_PATH
 
 
 def supabase_config() -> tuple[SupabaseConfig | None, str]:
@@ -18,7 +19,8 @@ def supabase_config() -> tuple[SupabaseConfig | None, str]:
 def clear_account_session() -> None:
     for key in ("auth_user", "workspace_mode", "history", "history_loaded_for", "saved_reviews",
                 "account_data_error", "history_persistence_error", "result", "video_result",
-                "signup_password", "login_password", "signup_error", "login_error"):
+                "signup_password", "login_password", "signup_error", "login_error",
+                "_studio_form_state"):
         st.session_state.pop(key, None)
     private_fields = {
         "product", "audience", "qualities", "offer", "pain_points", "cta", "avoid", "extra",
@@ -76,6 +78,11 @@ def submit_login(config: SupabaseConfig) -> None:
 
 def open_history() -> None:
     st.session_state["history_requested"] = True
+    st.switch_page(HISTORY_PAGE)
+
+
+def open_workspace() -> None:
+    st.switch_page(WORKSPACE_PAGE)
 
 
 def render_welcome() -> None:
@@ -88,7 +95,7 @@ def render_welcome() -> None:
 
     with st.container(key="auth-page", horizontal_alignment="center"):
         with st.container(key="auth-brand-mark"):
-            st.markdown(":material/edit_note:")
+            st.image(str(LOGO_PATH), width=64, alt="Content Writer AI logo")
         st.title("Content Writer AI")
         st.caption("Save your briefs, restore up to 50 history items, and sync reviews.")
         with st.container(border=True, key="auth-card"):
@@ -141,7 +148,7 @@ def render_welcome() -> None:
         )
 
 
-def render_workspace_access() -> SupabaseConfig | None:
+def render_workspace_access(active_page: str = "workspace") -> SupabaseConfig | None:
     config, config_error = supabase_config()
     user = st.session_state.get("auth_user")
     mode = "account" if user else st.session_state.get("workspace_mode")
@@ -154,7 +161,11 @@ def render_workspace_access() -> SupabaseConfig | None:
         brand, account, history, action = st.columns([4, 2.5, 1.6, 1.1],
                                                      vertical_alignment="center")
         with brand:
-            st.markdown("### :material/edit_note: Content Writer AI")
+            brand_mark, brand_text = st.columns([0.6, 5], vertical_alignment="center")
+            with brand_mark:
+                st.image(str(LOGO_PATH), width=40, alt="Content Writer AI logo")
+            with brand_text:
+                st.markdown("### Content Writer AI")
             st.caption("Brief-to-copy and vertical video studio")
         with account:
             if user:
@@ -164,9 +175,13 @@ def render_workspace_access() -> SupabaseConfig | None:
                 st.markdown("**Guest mode**")
                 st.caption("History is temporary to this session")
         with history:
-            st.button("History", key="open_history", icon=":material/history:",
-                      help="Jump to your recent generated work.", on_click=open_history,
-                      width="stretch")
+            if active_page == "history":
+                st.button("Workspace", key="open_workspace", icon=":material/edit_note:",
+                          on_click=open_workspace, width="stretch")
+            else:
+                st.button("History", key="open_history", icon=":material/history:",
+                          help="Revisit generated work and saved reviews.",
+                          on_click=open_history, width="stretch")
         with action:
             if user:
                 logout_clicked = st.button("Log Out", key="logout", width="stretch")

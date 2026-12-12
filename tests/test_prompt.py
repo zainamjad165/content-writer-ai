@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from prompt import (COPY_TYPES, LOCALIZATION_CHOICES, VERSION_SEPARATOR, Brief, build_prompt,
                     limit_warnings, load_examples, load_rules, parse_campaign_pack,
-                    parse_versions, pick_examples)
+                    numbered_thread_text, parse_carousel_slides, parse_versions, pick_examples)
 
 
 def make_brief(**kw):
@@ -283,6 +283,35 @@ def test_campaign_parser_rejects_missing_or_duplicate_assets():
         "===SOCIAL CAPTION===\nc\n===AD COPY===\nd"
     )
     assert parse_campaign_pack(duplicate) == {}
+
+
+def test_carousel_prompt_requires_five_labeled_slides_and_a_call_to_action():
+    brief = make_brief(
+        copy_type="carousel",
+        platform="Instagram Carousel",
+        length="5 slides",
+        cta="Tap the link and order yours today",
+    )
+    system, user = build_prompt(brief, examples=[])
+    assert "Carousel / Thread" in user
+    assert "exactly five slides" in system
+    assert "15-35 words per slide" in system
+    assert "SLIDE 1 | HOOK" in system and "SLIDE 5 | CTA" in system
+    assert "Tap the link and order yours today" in user
+
+
+def test_carousel_parser_and_thread_formatter_preserve_all_five_slides():
+    response = "\n".join(
+        f"SLIDE {index} | {title}\nSlide copy {index}."
+        for index, title in enumerate(
+            ["HOOK", "THE PROBLEM", "THE BENEFIT", "THE DETAILS", "CTA"], start=1)
+    )
+    slides = parse_carousel_slides(response)
+    assert len(slides) == 5
+    assert slides[0] == {"number": 1, "title": "HOOK", "text": "Slide copy 1."}
+    assert "1/5 Slide copy 1." in numbered_thread_text(slides)
+    assert "5/5 Slide copy 5." in numbered_thread_text(slides)
+    assert parse_carousel_slides(response.replace("SLIDE 3 | THE BENEFIT\nSlide copy 3.\n", "")) == []
 
 
 def test_natural_mode_and_localization_are_explicit_prompt_constraints():

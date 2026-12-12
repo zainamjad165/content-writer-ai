@@ -10,6 +10,7 @@ from auth import SupabaseConfig
 from llm import LLMError
 from page_context import PageContext, PageFetchError
 from prompt import Brief
+from video_pipeline import VideoResult
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 
@@ -22,6 +23,14 @@ CAMPAIGN_RESPONSE = (
     "CTA: Learn more.\n\n"
     "===AD COPY===\nHEADLINE: Cold water all day\nPRIMARY TEXT: The product details for the ad.\n"
     "CALL TO ACTION: Shop Now"
+)
+
+CAROUSEL_RESPONSE = (
+    "SLIDE 1 | HOOK\nStill finding warm water by lunchtime? A long day should not mean settling for a lukewarm drink.\n"
+    "SLIDE 2 | THE PROBLEM\nA loose lid can turn your bag into a mess before you reach class or work.\n"
+    "SLIDE 3 | THE BENEFIT\nThis steel bottle keeps drinks cold for 24 hours, so a refreshing sip is there when you need it.\n"
+    "SLIDE 4 | THE DETAILS\nThe leak-proof lid helps keep your bag dry, and the bottle fits a standard cup holder.\n"
+    "SLIDE 5 | CTA\nFree delivery this week. Tap the link and order yours today."
 )
 
 PAGE = PageContext(
@@ -49,6 +58,8 @@ def fill(at):
     at.text_input(key="product").set_value("Steel bottle")
     at.text_input(key="audience").set_value("Students")
     at.text_area(key="qualities").set_value("Keeps cold 24 hours\nLeak-proof lid")
+    at.run(timeout=30)
+    at.button(key="next_step_2").click().run(timeout=30)
     return at
 
 
@@ -66,10 +77,7 @@ def test_guest_mode_opens_the_workspace_and_explains_temporary_history():
     assert not at.exception
     assert at.session_state["workspace_mode"] == "guest"
     assert any(r.key == "copy_type_label" for r in at.radio)
-    assert {s.value for s in at.subheader} >= {
-        "Step 1: Choose a format",
-        "Step 2: Tell us about your product",
-    }
+    assert any(button.key == "next_step_2" for button in at.button)
     assert not at.toggle
 
 
@@ -77,6 +85,19 @@ def test_guest_mode_explains_that_history_is_temporary():
     at = fresh()
     assert not at.exception
     assert any("History is temporary to this session" in item.value for item in at.caption)
+
+
+def test_output_and_video_builder_placeholders_are_always_visible():
+    at = fresh()
+    at.switch_page("app_pages/script_output.py").run(timeout=30)
+    assert not at.exception
+    assert {item.label for item in at.tabs} >= {"Platform Preview", "Raw Text"}
+    assert any("platform preview will appear here" in item.value.lower() for item in at.info)
+    at.switch_page("app_pages/video_maker.py").run(timeout=30)
+    assert not at.exception
+    assert any("rendered video will appear here" in item.value.lower() for item in at.markdown)
+    assert any(button.key == "make_video" for button in at.button)
+    assert any(upload.key == "video_images" for upload in at.file_uploader)
 
 
 def test_workspace_redirects_unauthorized_visitors_to_welcome():
@@ -153,7 +174,7 @@ def test_login_opens_the_workspace_and_logout_returns_to_welcome():
         assert not at.exception
         assert signin.called
         assert at.session_state["workspace_mode"] == "account"
-        assert any(button.key == "submit" for button in at.button)
+        assert any(button.key == "next_step_2" for button in at.button)
         at.button(key="logout").click().run(timeout=30)
 
     assert not at.exception
@@ -217,6 +238,7 @@ def test_selected_tones_are_generated_in_one_request_without_refinement_actions(
 
 def test_missing_essentials_are_reported():
     at = fresh()
+    at.button(key="next_step_2").click().run(timeout=30)
     at.button(key="submit").click().run(timeout=30)
     assert not at.exception
     assert at.warning
@@ -251,16 +273,17 @@ def test_campaign_pack_uses_one_request_and_sends_only_its_video_asset_to_the_bu
         at.radio(key="copy_type_label").set_value("Full Campaign Pack").run()
         fill(at)
         at.button(key="submit").click().run(timeout=30)
+        assert len(at.code) == 3
+        assert [code.value for code in at.code] == [
+            "A short spoken script for the video builder.",
+            "HOOK: A direct hook.\nBODY: The coordinated product details.\nCTA: Learn more.",
+            "HEADLINE: Cold water all day\nPRIMARY TEXT: The product details for the ad.\n"
+            "CALL TO ACTION: Shop Now",
+        ]
+        at.button(key="send_video_0").click().run(timeout=30)
 
     assert not at.exception
     assert generate.call_count == 1
-    assert len(at.code) == 3
-    assert [code.value for code in at.code] == [
-        "A short spoken script for the video builder.",
-        "HOOK: A direct hook.\nBODY: The coordinated product details.\nCTA: Learn more.",
-        "HEADLINE: Cold water all day\nPRIMARY TEXT: The product details for the ad.\n"
-        "CALL TO ACTION: Shop Now",
-    ]
     assert captured == {
         "text": "A short spoken script for the video builder.",
         "copy_type": "script",
@@ -268,6 +291,121 @@ def test_campaign_pack_uses_one_request_and_sends_only_its_video_asset_to_the_bu
     history_text = at.session_state["history"][0]["text"]
     assert "===VIDEO SCRIPT===" in history_text
     assert "===SOCIAL CAPTION===" in history_text and "===AD COPY===" in history_text
+
+
+def test_carousel_thread_generates_once_and_sends_all_slides_to_video_builder():
+    captured = {}
+
+    def fake_plan(request):
+        captured["text"] = request.text
+        captured["copy_type"] = request.brief.copy_type
+        return []
+
+    with patch("llm.generate", return_value=CAROUSEL_RESPONSE) as generate, \
+            patch("video_pipeline.build_plan", side_effect=fake_plan):
+        at = fresh()
+        at.radio(key="copy_type_label").set_value("Carousel / Thread").run()
+        fill(at)
+        at.button(key="submit").click().run(timeout=30)
+
+        assert not at.exception
+        assert generate.call_count == 1
+        assert at.session_state["result"]["brief"].copy_type == "carousel"
+        assert any("1/5 Still finding warm water" in code.value for code in at.code)
+        at.button(key="send_video_0").click().run(timeout=30)
+
+    assert not at.exception
+    assert captured["copy_type"] == "script"
+    assert "Still finding warm water" in captured["text"]
+    assert "order yours today" in captured["text"]
+    assert at.session_state["video_version"] == 0
+
+
+def test_incomplete_carousel_output_is_reported_instead_of_saved():
+    with patch("llm.generate", return_value="Only one slide.") as generate:
+        at = fresh()
+        at.radio(key="copy_type_label").set_value("Carousel / Thread").run()
+        fill(at)
+        at.button(key="submit").click().run(timeout=30)
+
+    assert not at.exception
+    assert generate.call_count == 1
+    assert not at.session_state.get("result")
+    assert not at.session_state["history"]
+    assert any("incomplete Carousel / Thread" in item.value for item in at.error)
+
+
+def test_history_page_restores_account_history_reviews_and_reuses_a_brief():
+    user = {
+        "user_id": "user-123",
+        "email": "writer@example.com",
+        "access_token": "access-token",
+        "refresh_token": "refresh-token",
+        "expires_at": 9999999999,
+    }
+    saved_brief = Brief(
+        product="Saved bottle",
+        audience="Students",
+        qualities=["Keeps cold"],
+        platform="Instagram Reels",
+        length="30 seconds",
+    )
+    saved_history = [{
+        "time": "2026-12-12T22:00:00Z",
+        "brief": saved_brief,
+        "text": "Restored account copy",
+        "note": "",
+    }]
+    saved_reviews = [{
+        "time": "2026-12-12T22:05:00Z",
+        "copy_type": "script",
+        "product": "Saved bottle",
+        "rating": 5,
+        "platform": "Instagram Reels",
+        "tone": "Friendly",
+        "whats_weak": "",
+        "expert_rewrite": "Suggested copy",
+    }]
+    config = SupabaseConfig("https://project.supabase.co", "anon-key")
+    with patch("auth.config_from_secrets", return_value=config), \
+            patch("persistence.load_history", return_value=saved_history), \
+            patch("persistence.load_reviews", return_value=saved_reviews):
+        at = AppTest.from_file(APP)
+        at.session_state["auth_user"] = user
+        at.run(timeout=30)
+        at.switch_page("app_pages/history.py").run(timeout=30)
+
+        assert not at.exception
+        assert any(item.value == "Saved History" for item in at.title)
+        assert any("Restored account copy" in item.value for item in at.text_area)
+        assert at.session_state["saved_reviews"][0]["product"] == "Saved bottle"
+        assert any(button.key == "hist_0" for button in at.button)
+        at.button(key="hist_0").click().run(timeout=30)
+
+    assert not at.exception
+    assert at.text_input(key="product").value == "Saved bottle"
+
+
+def test_video_download_state_keeps_the_rendered_mp4_bytes_unchanged(tmp_path):
+    original_bytes = b"rendered-mp4-bytes-at-native-resolution"
+    output_dir = tmp_path / "rendered-video"
+    output_dir.mkdir()
+    video_path = output_dir / "video.mp4"
+    video_path.write_bytes(original_bytes)
+    rendered = VideoResult(path=video_path, seconds=8.0, notes=[], plan=[{}])
+    plan = [{"index": 0, "time": "0-8s", "visual": "", "voiceover": "A test script.",
+             "source": "Text card"}]
+    with patch("llm.generate", return_value=GOOD), \
+            patch("video_pipeline.build_plan", return_value=plan), \
+            patch("video_pipeline.make_video", return_value=rendered):
+        at = fill(fresh())
+        at.button(key="submit").click().run(timeout=30)
+        at.button(key="send_video_0").click().run(timeout=30)
+        at.button(key="make_video").click().run(timeout=30)
+
+    assert not at.exception
+    assert at.session_state["video_result"]["bytes"] == original_bytes
+    assert any(button.key == "dl_video" for button in at.download_button)
 
 
 def test_url_autofill_updates_brief_fields_and_keeps_page_context():
@@ -288,6 +426,7 @@ def test_url_only_brief_fetches_page_text_and_generates_in_one_request():
             patch("llm.generate", return_value=GOOD) as generate:
         at = fresh()
         at.text_input(key="product_url").set_value("https://shop.example/product").run()
+        at.button(key="next_step_2").click().run(timeout=30)
         at.button(key="submit").click().run(timeout=30)
 
     assert not at.exception
@@ -313,6 +452,7 @@ def test_history_download_sends_a_formatted_result_only_after_explicit_consent(m
     with patch("llm.generate", return_value=GOOD):
         at = fill(fresh())
         at.button(key="submit").click().run(timeout=30)
+        at.button(key="open_history").click().run(timeout=30)
 
     response = type("Response", (), {"status_code": 204})()
     with patch("feedback.requests.post", return_value=response) as post:

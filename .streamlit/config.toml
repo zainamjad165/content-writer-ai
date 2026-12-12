@@ -1,11 +1,11 @@
 [theme]
 base = "light"
-primaryColor = "#005C55"
+primaryColor = "#4F46E5"
 backgroundColor = "#F7FAF8"
 secondaryBackgroundColor = "#F1F4F3"
 textColor = "#181C1C"
 borderColor = "#BDC9C6"
-linkColor = "#005C55"
+linkColor = "#4F46E5"
 codeBackgroundColor = "#EBEFED"
 codeTextColor = "#181C1C"
 font = "'Instrument Sans':https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap"
