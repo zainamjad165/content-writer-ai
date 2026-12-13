@@ -13,6 +13,7 @@ from app_routes import (
     VIDEO_PAGE,
     WELCOME_PAGE,
     WORKSPACE_PAGE,
+    navigation_group_for_path,
 )
 from ui import FAVICON_PATH, inject_stitch_styles
 
@@ -38,14 +39,52 @@ def password_gate() -> None:
 
 password_gate()
 
-st.navigation(
-    [
-        WELCOME_PAGE,
-        WORKSPACE_PAGE,
-        STEP2_PAGE,
-        OUTPUT_PAGE,
-        VIDEO_PAGE,
-        HISTORY_PAGE,
-    ],
-    position="top",
-).run()
+page = st.navigation(
+    {
+        "": [WELCOME_PAGE],
+        "Create": [WORKSPACE_PAGE, STEP2_PAGE],
+        "Studio": [OUTPUT_PAGE, VIDEO_PAGE, HISTORY_PAGE],
+    },
+    position="hidden",
+)
+
+active_group = navigation_group_for_path(page.url_path)
+if st.session_state.get("_navigation_page_path") != page.url_path:
+    st.session_state["create-section-navigation"] = False
+    st.session_state["studio-section-navigation"] = False
+    st.session_state["_navigation_page_path"] = page.url_path
+
+if active_group:
+    with st.container(horizontal=True, key="app-navigation"):
+        with st.popover(
+            "Create",
+            type="primary" if active_group == "Create" else "tertiary",
+            help=(
+                "Current section."
+                if active_group == "Create"
+                else "Open the Create workflow pages."
+            ),
+            icon=":material/edit_note:",
+            key="create-section-navigation",
+            on_change="rerun",
+        ):
+            st.page_link(WORKSPACE_PAGE)
+            st.page_link(STEP2_PAGE)
+
+        with st.popover(
+            "Studio",
+            type="primary" if active_group == "Studio" else "tertiary",
+            help=(
+                "Current section."
+                if active_group == "Studio"
+                else "Open the Studio pages."
+            ),
+            icon=":material/preview:",
+            key="studio-section-navigation",
+            on_change="rerun",
+        ):
+            st.page_link(OUTPUT_PAGE)
+            st.page_link(VIDEO_PAGE)
+            st.page_link(HISTORY_PAGE)
+
+page.run()

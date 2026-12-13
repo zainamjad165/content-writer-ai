@@ -4,7 +4,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from checks import (copied_phrases, missing_qualities, normalize_numbers, run_checks,
-                    shot_list_problems, spoken_text, unsupported_claims)
+                    shot_list_problems, spoken_text, unsupported_claims,
+                    unsupported_personal_experiences)
 from prompt import Brief, load_examples
 
 
@@ -390,6 +391,34 @@ def test_a_time_span_is_fine_when_the_buyer_said_it():
     b = brief(qualities=["Battery lasts a whole week"], offer="")
     assert unsupported_claims("The battery lasts a whole week.", b) == []
     assert unsupported_claims("Lifetime warranty included.", brief(qualities=["Lifetime warranty"])) == []
+
+
+def test_unsupported_personal_product_experiences_are_flagged():
+    text = "Mine failed twice before I switched to this insulated bottle."
+    assert unsupported_personal_experiences(text, brief(offer=""))
+    assert has(run_checks(text, brief(offer="")), "first-person product experience")
+
+    campaign = (
+        "===VIDEO SCRIPT===\nMine failed twice before I switched to this bottle.\n\n"
+        "===SOCIAL CAPTION===\nHOOK: A clear hook.\nBODY: Product details.\nCTA: Learn more.\n\n"
+        "===AD COPY===\nHEADLINE: A clear headline\nPRIMARY TEXT: Product details.\n"
+        "CALL TO ACTION: Shop Now"
+    )
+    assert unsupported_personal_experiences(campaign, brief(copy_type="campaign", offer=""))
+
+
+def test_neutral_copy_and_experiences_supplied_in_the_brief_are_not_flagged():
+    neutral = "This bottle keeps your drinks cold through the commute."
+    assert unsupported_personal_experiences(neutral, brief(offer="")) == []
+
+    experience = "Mine failed twice before I switched to this insulated bottle."
+    assert unsupported_personal_experiences(
+        experience, brief(offer="", extra=experience)
+    ) == []
+
+    assert unsupported_personal_experiences(
+        experience, brief(offer=""), page_context=experience
+    ) == []
 
 
 def test_visuals_are_not_checked_for_claims():

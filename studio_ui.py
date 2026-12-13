@@ -20,6 +20,7 @@ from app_config import BASE_DIR, get_setting
 from app_routes import OUTPUT_PAGE, STEP2_PAGE, VIDEO_PAGE, WORKSPACE_PAGE
 from auth import SupabaseConfig, SupabaseError
 from brief_state import apply_brief
+from checks import unsupported_personal_experiences
 from feedback import generation_messages, note_messages, post_discord_async
 from history_ui import load_account_data, make_review
 from llm import DEFAULT_MODEL, LLMError
@@ -173,21 +174,34 @@ _FORM_WIDGET_PREFIXES = (
 )
 
 
-def restore_form_state() -> None:
+def restore_form_state(active_page: str | None = None) -> None:
     saved = st.session_state.get("_studio_form_state", {})
+    page_changed = (
+        active_page is not None
+        and st.session_state.get("_studio_active_page") != active_page
+    )
     for key, value in saved.items():
-        if key not in st.session_state:
+        if key.startswith("review_submit_"):
+            continue
+        if page_changed or key not in st.session_state:
             st.session_state[key] = value
+    if active_page is not None:
+        st.session_state["_studio_active_page"] = active_page
 
 
 def remember_form_state() -> None:
-    saved = dict(st.session_state.get("_studio_form_state", {}))
+    saved = {
+        key: value
+        for key, value in st.session_state.get("_studio_form_state", {}).items()
+        if not key.startswith("review_submit_")
+    }
     for key in _FORM_WIDGET_KEYS:
         value = st.session_state.get(key)
         if key in st.session_state and value is not None:
             saved[key] = value
     for key in st.session_state:
-        if key.startswith(_FORM_WIDGET_PREFIXES):
+        if (key.startswith(_FORM_WIDGET_PREFIXES)
+                and not key.startswith("review_submit_")):
             value = st.session_state[key]
             if value is not None:
                 saved[key] = value
@@ -195,7 +209,7 @@ def remember_form_state() -> None:
 
 
 def initialize_workspace(active_page: str) -> SupabaseConfig | None:
-    restore_form_state()
+    restore_form_state(active_page=active_page)
     config = render_workspace_access(active_page=active_page)
     load_account_data(config)
     if st.session_state.get("account_data_error"):
@@ -285,6 +299,7 @@ def load_example(label: str) -> None:
     for key, value in EXAMPLES.get(label, {}).items():
         st.session_state[key] = value
     st.session_state["copy_type_label"] = label
+    st.session_state.pop("_step1_validation_attempted", None)
 
 
 def _copy_type() -> tuple[str, object]:
@@ -315,20 +330,37 @@ def _autofill_url() -> None:
             st.session_state["page_context"] = page.text
             st.session_state["page_context_url"] = entered_url
             suggested_product, suggested_qualities, suggested_offer = _page_suggestions(page)
+            suggested_fields = []
             if not st.session_state.get("product"):
                 st.session_state["product"] = suggested_product
+                if suggested_product:
+                    suggested_fields.append("product")
             if not st.session_state.get("qualities") and suggested_qualities:
                 st.session_state["qualities"] = suggested_qualities
+                suggested_fields.append("main benefits")
             if not st.session_state.get("offer") and suggested_offer:
                 st.session_state["offer"] = suggested_offer
+                suggested_fields.append("offer")
+            source = page.title or entered_url
+            message = f"Read {source}."
+            if suggested_fields:
+                message += " Suggested fields: " + ", ".join(suggested_fields) + "."
+            else:
+                message += " Existing brief values were left unchanged."
+            message += " Review and edit the details before creating your copy."
             st.session_state["page_fetch_status"] = (
                 entered_url,
                 "success",
-                "Page details added. Review the suggested fields, then create your copy.",
+                message,
             )
 
 
 def go_to_step2() -> None:
+    missing = _brief_from_session_state(_copy_type()[1]).missing()
+    if missing and not (st.session_state.get("product_url") or "").strip():
+        st.session_state["_step1_validation_attempted"] = True
+        return
+    st.session_state.pop("_step1_validation_attempted", None)
     remember_form_state()
     st.switch_page(STEP2_PAGE)
 
@@ -341,6 +373,7 @@ def go_to_step1() -> None:
 def render_step1() -> None:
     st.session_state.setdefault("copy_type_label", LABELS[0])
     label, copy_type = _copy_type()
+    st.caption("Create workflow · Step 1 of 2")
     st.title("Choose a Format & Core Brief")
     st.caption("Start with a content format, then enter the product and audience details.")
     with st.container(border=True, key="format-card"):
@@ -375,21 +408,38 @@ def render_step1() -> None:
             key="autofill_url",
             icon=":material/auto_awesome:",
             on_click=_autofill_url,
+            help="Read the public page and suggest details in blank brief fields.",
         )
         _page_fetch_status()
         st.caption(
-            "If key brief fields are blank, submitting with a URL fetches the page text automatically."
+            "Auto-Fill suggests details from the public page. If required fields are still blank, "
+            "submitting Step 2 with a URL fetches its text automatically."
+        )
+
+    missing_fields = set()
+    if (st.session_state.get("_step1_validation_attempted")
+            and not (st.session_state.get("product_url") or "").strip()):
+        missing_fields = set(_brief_from_session_state(copy_type).missing())
+    if missing_fields:
+        st.warning(
+            "Complete the required fields below before continuing, or add a public product page URL."
         )
 
     with st.container(border=True, key="core-brief-card"):
         st.subheader("Core Brief", icon=":material/edit_note:")
         st.text_input("What are you promoting?", key="product", placeholder=PH["product"])
+        if "product" in missing_fields:
+            st.error("Required to continue.")
         st.text_input("Who is it for?", key="audience", placeholder=PH["audience"])
+        if "audience" in missing_fields:
+            st.error("Required to continue.")
         st.text_area(
             "Main benefits (one per line, 2-4 works best; all are used)",
             key="qualities",
             placeholder=PH["qualities"],
         )
+        if "qualities" in missing_fields:
+            st.error("Required to continue.")
         st.checkbox(
             "Zero-Cliché / Natural Mode",
             key="natural_mode",
@@ -490,9 +540,15 @@ def generate_copy(config: SupabaseConfig | None, copy_type) -> bool:
             "qualities": "the main benefits",
         }
         st.warning(
-            "Please fill in: " + ", ".join(names.get(missing_field, missing_field)
-                                          for missing_field in missing)
-            + " or paste a public product page URL."
+            "Complete these required fields in Step 1: "
+            + ", ".join(names.get(missing_field, missing_field) for missing_field in missing)
+            + ". You can also paste a public product page URL."
+        )
+        st.button(
+            "Complete brief in Step 1",
+            key="complete_missing_brief",
+            icon=":material/edit_note:",
+            on_click=go_to_step1,
         )
         return False
 
@@ -575,6 +631,7 @@ def create_copy(config: SupabaseConfig | None) -> None:
 
 def render_step2(config: SupabaseConfig | None) -> None:
     label, copy_type = _copy_type()
+    st.caption("Create workflow · Step 2 of 2")
     st.title("Refine Optional Details & Create")
     st.caption("Add optional channel-specific details, then create your draft in one Gemini request.")
     with st.container(border=True, key="step2-core-summary"):
@@ -699,6 +756,26 @@ def render_script_output(config: SupabaseConfig | None) -> None:
     copy_type = get_copy_type(brief.copy_type) if brief else None
     items = result["versions"] if result else []
     st.title("Script Output")
+    if result:
+        st.caption(
+            "Use the copy icon on blocks in Raw Text, or send supported formats to Video Maker."
+        )
+        current_page_context = (
+            st.session_state.get("page_context", "")
+            if st.session_state.get("product_url", "").strip()
+            == st.session_state.get("page_context_url", "")
+            else ""
+        )
+        if any(
+            unsupported_personal_experiences(
+                item["text"], item.get("brief", brief), current_page_context
+            )
+            for item in items
+        ):
+            st.warning(
+                "One or more drafts include a first-person product experience not stated in your "
+                "brief. Verify or edit it before using."
+            )
     with st.container(border=True, key="output-card"):
         preview_tab, raw_tab = st.tabs(["Platform Preview", "Raw Text"], key="output_tabs")
         with preview_tab:
@@ -806,16 +883,25 @@ def render_script_output(config: SupabaseConfig | None) -> None:
                     else:
                         st.code(item["text"], language=None, wrap_lines=True)
 
+        if not result:
+            st.page_link(
+                WORKSPACE_PAGE,
+                label="Start a brief",
+                icon=":material/edit_note:",
+            )
+
     if result and st.session_state.get("auth_user") and config:
-        with st.expander("Review this result"):
+        st.caption("Rate each version and optionally save feedback with your account.")
+        with st.expander("Rate and review this result"):
             for index, item in enumerate(items):
                 review_brief = item.get("brief", brief)
                 with st.form(f"review_form_{index}"):
                     st.caption(f"Review version {index + 1}" +
                                (f" · {item['note']}" if item.get("note") else ""))
+                    rating_key = f"review_rating_{index}"
+                    st.session_state.setdefault(rating_key, 5)
                     rating = st.select_slider(
-                        "Rating", options=[1, 2, 3, 4, 5], value=5,
-                        key=f"review_rating_{index}",
+                        "Rating", options=[1, 2, 3, 4, 5], key=rating_key,
                     )
                     weak = st.text_area("What could be better?", key=f"review_weak_{index}")
                     rewrite = st.text_area(
@@ -836,7 +922,7 @@ def render_script_output(config: SupabaseConfig | None) -> None:
                         st.session_state.setdefault("saved_reviews", []).insert(0, saved_review)
                         st.success("Review saved to your account.")
     elif result:
-        st.caption("Sign in to save a review to your account.")
+        st.caption("Sign in to save a review to your account; guest reviews are not saved.")
 
     if result:
         st.divider()
@@ -845,8 +931,13 @@ def render_script_output(config: SupabaseConfig | None) -> None:
         for start in range(0, len(other_labels), 3):
             batch = other_labels[start:start + 3]
             for column, option in zip(st.columns(len(batch)), batch):
+                button_label = (
+                    "Make ad copy"
+                    if option == "Ad copy"
+                    else f"Make a {get_copy_type(TYPE_BY_LABEL[option]).noun}"
+                )
                 column.button(
-                    f"Make a {get_copy_type(TYPE_BY_LABEL[option]).noun}",
+                    button_label,
                     key=f"switch_{option}",
                     on_click=switch_type,
                     args=(option,),
@@ -898,7 +989,15 @@ def render_video_maker() -> None:
             picked = 0
             video_brief = Brief(product="", audience="", qualities=[])
             video_text = ""
-            st.info("Generate a video script, campaign pack, or carousel to enable video rendering.")
+            st.info(
+                "Generate a video script, campaign pack, or carousel first. "
+                "The Make the video button unlocks when video-ready content is available."
+            )
+            st.page_link(
+                WORKSPACE_PAGE,
+                label="Start with a brief",
+                icon=":material/edit_note:",
+            )
 
         uploads = st.file_uploader(
             f"Product pictures (optional, up to {MAX_IMAGES}; JPG, PNG, WebP)",

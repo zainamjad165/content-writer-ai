@@ -20,7 +20,8 @@ def clear_account_session() -> None:
     for key in ("auth_user", "workspace_mode", "history", "history_loaded_for", "saved_reviews",
                 "account_data_error", "history_persistence_error", "result", "video_result",
                 "signup_password", "login_password", "signup_error", "login_error",
-                "_studio_form_state"):
+                "_studio_form_state", "_studio_active_page", "guest_signin_prompt_open",
+                "_step1_validation_attempted"):
         st.session_state.pop(key, None)
     private_fields = {
         "product", "audience", "qualities", "offer", "pain_points", "cta", "avoid", "extra",
@@ -85,6 +86,20 @@ def open_workspace() -> None:
     st.switch_page(WORKSPACE_PAGE)
 
 
+def request_guest_sign_in() -> None:
+    st.session_state["guest_signin_prompt_open"] = True
+
+
+def cancel_guest_sign_in() -> None:
+    st.session_state.pop("guest_signin_prompt_open", None)
+
+
+def confirm_guest_sign_in() -> None:
+    st.session_state.pop("guest_signin_prompt_open", None)
+    st.session_state.pop("workspace_mode", None)
+    st.switch_page(WELCOME_PAGE)
+
+
 def render_welcome() -> None:
     config, config_error = supabase_config()
     if st.session_state.get("auth_user") or st.session_state.get("workspace_mode") == "guest":
@@ -143,8 +158,8 @@ def render_welcome() -> None:
                 st.session_state["workspace_mode"] = "guest"
                 st.switch_page(WORKSPACE_PAGE)
         st.caption(
-            "Account work is saved to your private account. Guest history is temporary to "
-            "this app session."
+            "Account work is saved to your private account. Guest work lasts only for this "
+            "app session and is not saved to an account."
         )
 
 
@@ -156,7 +171,6 @@ def render_workspace_access(active_page: str = "workspace") -> SupabaseConfig | 
         st.switch_page(WELCOME_PAGE)
 
     logout_clicked = False
-    open_auth_clicked = False
     with st.container(key="workspace-header"):
         brand, account, history, action = st.columns([4, 2.5, 1.6, 1.1],
                                                      vertical_alignment="center")
@@ -173,7 +187,7 @@ def render_workspace_access(active_page: str = "workspace") -> SupabaseConfig | 
                 st.caption("History and reviews sync to your account")
             else:
                 st.markdown("**Guest mode**")
-                st.caption("History is temporary to this session")
+                st.caption("Guest work lasts only for this app session; it isn't saved.")
         with history:
             if active_page == "history":
                 st.button("Workspace", key="open_workspace", icon=":material/edit_note:",
@@ -186,7 +200,12 @@ def render_workspace_access(active_page: str = "workspace") -> SupabaseConfig | 
             if user:
                 logout_clicked = st.button("Log Out", key="logout", width="stretch")
             else:
-                open_auth_clicked = st.button("Sign In", key="open_auth", width="stretch")
+                st.button(
+                    "Sign In",
+                    key="open_auth",
+                    width="stretch",
+                    on_click=request_guest_sign_in,
+                )
 
     if user and logout_clicked:
         logout_error = ""
@@ -199,9 +218,27 @@ def render_workspace_access(active_page: str = "workspace") -> SupabaseConfig | 
         if logout_error:
             st.session_state["auth_notice"] = logout_error
         st.switch_page(WELCOME_PAGE)
-    elif not user and open_auth_clicked:
-        st.session_state.pop("workspace_mode", None)
-        st.switch_page(WELCOME_PAGE)
+
+    if not user and st.session_state.get("guest_signin_prompt_open"):
+        with st.container(border=True, key="guest-signin-confirmation"):
+            st.warning(
+                "Guest work is temporary, is not automatically saved to an account, "
+                "and may be lost when this app session ends."
+            )
+            stay, proceed = st.columns(2)
+            stay.button(
+                "Stay in guest mode",
+                key="stay_in_guest_mode",
+                on_click=cancel_guest_sign_in,
+                width="stretch",
+            )
+            proceed.button(
+                "Continue to sign in",
+                key="confirm_guest_sign_in",
+                on_click=confirm_guest_sign_in,
+                type="primary",
+                width="stretch",
+            )
 
     if config_error:
         st.error(f"Account sign-in is unavailable: {config_error}")

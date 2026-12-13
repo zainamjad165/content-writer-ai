@@ -1,4 +1,4 @@
-"""Offline quality checks used by the example-review utilities."""
+"""Quality checks for generated copy and example-review utilities."""
 from __future__ import annotations
 
 import re
@@ -58,6 +58,16 @@ HEALTH_CLAIM_RE = re.compile(
     re.IGNORECASE)
 ORIGIN_CLAIM_RE = re.compile(
     r"\b(?:grandmother|grandma|dadi|nani|family recipe|secret recipe|ancient)\b", re.IGNORECASE)
+PERSONAL_EXPERIENCE_RE = re.compile(
+    r"\b(?:i(?:'ve|’ve| have|’m|'m)?|we(?:'ve|’ve| have)?|my|mine|our)\b"
+    r"[^.!?;\n]{0,100}\b(?:use|used|using|try|tried|trying|test|tested|testing|buy|bought|"
+    r"switch|switched|switching|own|owned|fail|failed|failing|break|broke|broken|work|worked|"
+    r"last|lasted|find|found|notice|noticed|discover|discovered|surprise|surprised|love|loved|"
+    r"recommend|recommended|prefer|preferred|trust|trusted|stand|standing|stood|never did|used to)\b"
+    r"[^.!?;\n]{0,80}|\b(?:surprised|shocked|impressed|disappointed|amazed)\s+me\b"
+    r"[^.!?;\n]{0,80}",
+    re.IGNORECASE,
+)
 EM_DASH = "\u2014"
 
 STOPWORDS = {"a", "an", "the", "and", "or", "of", "to", "in", "on", "for", "with", "is", "are",
@@ -209,6 +219,26 @@ def unsupported_claims(text: str, brief: Brief) -> list:
             phrase = m.group(0).lower()
             if phrase not in given and phrase not in found:
                 found.append(phrase)
+    return found
+
+
+def unsupported_personal_experiences(text: str, brief: Brief, page_context: str = "") -> list:
+    """First-person product experiences not explicitly supplied in the brief or page context."""
+    copy_type = get_copy_type(brief.copy_type)
+    if copy_type.key == "campaign":
+        assets = parse_campaign_pack(text)
+        text = assets.get("Video Script", "")
+        brief = replace(brief, copy_type="script")
+    elif copy_type.key != "script":
+        return []
+
+    spoken = spoken_text(text, brief)
+    supplied = " ".join(re.findall(r"\w+", f"{_input_text(brief)} {page_context}".lower()))
+    found = []
+    for match in PERSONAL_EXPERIENCE_RE.finditer(spoken):
+        phrase = " ".join(re.findall(r"\w+", match.group(0).lower()))
+        if phrase and phrase not in supplied and phrase not in found:
+            found.append(phrase)
     return found
 
 
@@ -404,6 +434,11 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
     if claims:
         out.append("It adds claims your brief doesn't support (" + ", ".join(f"'{c}'" for c in claims[:3])
                    + "). Remove them or check they are true.")
+    if unsupported_personal_experiences(text, brief):
+        out.append(
+            "It includes a first-person product experience not stated in the brief. "
+            "Verify it or rewrite it neutrally."
+        )
     if EM_DASH in TIMESTAMP_RE.sub("", text):
         out.append("It contains an em dash (\u2014), a common sign of AI writing. Use a comma or a full stop.")
 

@@ -23,12 +23,35 @@ def inject_stitch_styles() -> None:
             padding-right: 24px;
         }
 
+        .st-key-app-navigation {
+            margin-bottom: 16px;
+        }
+
+        .st-key-app-navigation button {
+            min-height: 44px;
+        }
+
+        .st-key-app-navigation button:focus-visible,
+        .stApp a:focus-visible,
+        button[aria-label="Main menu"]:focus-visible {
+            outline: 3px solid #181C1C !important;
+            outline-offset: 2px;
+        }
+
+        .stApp a[aria-current="page"] {
+            background: #EEF2FF !important;
+            border: 1px solid #4F46E5;
+            border-radius: 8px;
+            color: #4F46E5 !important;
+            font-weight: 600;
+        }
+
         nav[aria-label="App pages"] a {
             border-radius: 8px;
             color: #424746;
             font-family: "Instrument Sans", sans-serif;
             font-weight: 500;
-            min-height: 40px;
+            min-height: 44px;
         }
 
         nav[aria-label="App pages"] a[aria-current="page"] {
@@ -139,6 +162,11 @@ def inject_stitch_styles() -> None:
 
         .st-key-format-card [data-testid="stRadioGroup"] > div:hover {
             border-color: #4F46E5;
+        }
+
+        .st-key-format-card [data-testid="stRadioGroup"] > div:focus-within {
+            outline: 3px solid #181C1C;
+            outline-offset: 2px;
         }
 
         .st-key-format-card [data-testid="stRadioGroup"] > div[data-selected="true"] [data-testid="stRadioOption"] {

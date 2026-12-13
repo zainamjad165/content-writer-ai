@@ -556,6 +556,13 @@ def _validation_constraints(brief: Brief, ct: CopyType, platform: str, fmt: str,
         "Use exact required labels and ordering from OUTPUT FORMAT. Return only the finished copy, with no explanations, "
         "validation notes, or extra sections.",
     ]
+    if ct.key in {"script", "campaign"}:
+        lines.append(
+            "For the video script, do not invent a speaker's personal product use, prior problem, "
+            "test, result, purchase, or testimonial. Use first-person claims only when that specific "
+            "experience is explicitly supplied in the brief or public page context; otherwise use "
+            "neutral or second-person wording."
+        )
     if brief.cta.strip() and ct.supports_cta:
         lines.append("Include the provided call to action in every version, preserving its meaning and any offer.")
     is_google_ad = ct.key == "ad" and platform == "Google search ad"

@@ -84,7 +84,60 @@ def test_guest_mode_opens_the_workspace_and_explains_temporary_history():
 def test_guest_mode_explains_that_history_is_temporary():
     at = fresh()
     assert not at.exception
-    assert any("History is temporary to this session" in item.value for item in at.caption)
+    assert any(
+        "Guest work lasts only for this app session" in item.value
+        for item in at.caption
+    )
+
+
+def test_create_pages_show_step_progress():
+    at = fresh()
+    assert any("Step 1 of 2" in item.value for item in at.caption)
+    at.switch_page("app_pages/step2.py").run(timeout=30)
+    assert not at.exception
+    assert any("Step 2 of 2" in item.value for item in at.caption)
+
+
+def test_navigation_groups_use_native_links_and_show_the_active_section():
+    at = fresh()
+    assert not at.exception
+    expected_links = {
+        "Step 1",
+        "Step 2",
+        "Script Output",
+        "Video Maker",
+        "Saved History",
+    }
+    assert expected_links <= {link.value for link in at.page_link}
+    assert at.get_by_key("create-section-navigation").proto.popover.type == "primary"
+    assert at.get_by_key("studio-section-navigation").proto.popover.type == "tertiary"
+
+    at.session_state["studio-section-navigation"] = True
+    at.switch_page("app_pages/script_output.py").run(timeout=30)
+    assert not at.exception
+    assert at.get_by_key("create-section-navigation").proto.popover.type == "tertiary"
+    assert at.get_by_key("studio-section-navigation").proto.popover.type == "primary"
+    assert not at.session_state["studio-section-navigation"]
+
+
+def test_guest_sign_in_explains_temporary_work_before_leaving_guest_mode():
+    at = fresh()
+    at.button(key="open_auth").click().run(timeout=30)
+
+    assert not at.exception
+    assert any("may be lost when this app session ends" in item.value for item in at.warning)
+    assert any(button.key == "stay_in_guest_mode" for button in at.button)
+    assert any(button.key == "confirm_guest_sign_in" for button in at.button)
+
+    at.button(key="stay_in_guest_mode").click().run(timeout=30)
+    assert not at.exception
+    assert at.session_state["workspace_mode"] == "guest"
+
+    at.button(key="open_auth").click().run(timeout=30)
+    at.button(key="confirm_guest_sign_in").click().run(timeout=30)
+    assert not at.exception
+    assert any(tab.label == "Log In" for tab in at.tabs)
+    assert "workspace_mode" not in at.session_state
 
 
 def test_output_and_video_builder_placeholders_are_always_visible():
@@ -93,11 +146,25 @@ def test_output_and_video_builder_placeholders_are_always_visible():
     assert not at.exception
     assert {item.label for item in at.tabs} >= {"Platform Preview", "Raw Text"}
     assert any("platform preview will appear here" in item.value.lower() for item in at.info)
+    assert any("Generated copy will appear here" in item.value for item in at.caption)
+    assert any(item.value == "Start a brief" for item in at.page_link)
     at.switch_page("app_pages/video_maker.py").run(timeout=30)
     assert not at.exception
     assert any("rendered video will appear here" in item.value.lower() for item in at.markdown)
+    assert any(
+        "make the video button unlocks" in item.value.lower()
+        for item in at.info
+    )
     assert any(button.key == "make_video" for button in at.button)
     assert any(upload.key == "video_images" for upload in at.file_uploader)
+    assert any(item.value == "Start with a brief" for item in at.page_link)
+
+
+def test_empty_history_has_a_direct_start_action():
+    at = fresh()
+    at.switch_page("app_pages/history.py").run(timeout=30)
+    assert not at.exception
+    assert any(item.value == "Start a brief" for item in at.page_link)
 
 
 def test_workspace_redirects_unauthorized_visitors_to_welcome():
@@ -203,6 +270,10 @@ def test_signed_in_user_can_save_a_review_for_a_generated_result():
         at.run(timeout=30)
         fill(at)
         at.button(key="submit").click().run(timeout=30)
+        at.switch_page("app_pages/step2.py").run(timeout=30)
+        assert not at.exception
+        at.switch_page("app_pages/script_output.py").run(timeout=30)
+        assert not at.exception
         at.select_slider(key="review_rating_0").set_value(4)
         at.text_area(key="review_weak_0").set_value("Tighten the opening")
         at.button(key="review_submit_0").click().run(timeout=30)
@@ -221,6 +292,27 @@ def test_a_result_appears_after_generating():
         at.button(key="submit").click().run(timeout=30)
     assert not at.exception
     assert any(GOOD[:20] in c.value for c in at.code)
+    assert at.get_by_key("switch_Ad copy").label == "Make ad copy"
+    assert not any(button.label == "Make a ad" for button in at.button)
+
+
+def test_unsupported_personal_experience_warning_preserves_output_and_single_pass():
+    response = (
+        "Would your bottle survive the commute? Mine failed twice before I switched to this bottle. "
+        "This steel bottle keeps drinks cold for 24 hours and the lid never leaks, so your bag stays dry. "
+        "Get free delivery today. Tap the link and order now."
+    )
+    with patch("llm.generate", return_value=response) as generate:
+        at = fill(fresh())
+        at.button(key="submit").click().run(timeout=30)
+
+    assert not at.exception
+    assert generate.call_count == 1
+    assert any(
+        "first-person product experience not stated in your brief" in item.value
+        for item in at.warning
+    )
+    assert any(response[:50] in item.value for item in at.markdown)
 
 
 def test_selected_tones_are_generated_in_one_request_without_refinement_actions():
@@ -238,10 +330,42 @@ def test_selected_tones_are_generated_in_one_request_without_refinement_actions(
 
 def test_missing_essentials_are_reported():
     at = fresh()
-    at.button(key="next_step_2").click().run(timeout=30)
+    at.switch_page("app_pages/step2.py").run(timeout=30)
     at.button(key="submit").click().run(timeout=30)
     assert not at.exception
-    assert at.warning
+    assert any(
+        "Complete these required fields in Step 1" in item.value
+        and "what you are promoting" in item.value
+        for item in at.warning
+    )
+    assert any(button.key == "complete_missing_brief" for button in at.button)
+    at.button(key="complete_missing_brief").click().run(timeout=30)
+    assert not at.exception
+    assert any(item.value == "Choose a Format & Core Brief" for item in at.title)
+
+
+def test_step_one_validates_core_fields_before_advancing_and_allows_url_fallback():
+    at = fresh()
+    at.button(key="next_step_2").click().run(timeout=30)
+    assert not at.exception
+    assert any(item.value == "Choose a Format & Core Brief" for item in at.title)
+    assert sum("Required to continue" in item.value for item in at.error) == 3
+
+    at.text_input(key="product").set_value("Steel bottle").run(timeout=30)
+    at.text_input(key="audience").set_value("Students").run(timeout=30)
+    at.text_area(key="qualities").set_value("Keeps cold").run(timeout=30)
+    assert not any("Required to continue" in item.value for item in at.error)
+    at.button(key="next_step_2").click().run(timeout=30)
+    assert not at.exception
+    assert any(item.value == "Refine Optional Details & Create" for item in at.title)
+
+    with patch("page_context.fetch_page_context") as fetch:
+        at = fresh()
+        at.text_input(key="product_url").set_value("https://shop.example/product").run(timeout=30)
+        at.button(key="next_step_2").click().run(timeout=30)
+    assert not at.exception
+    assert any(item.value == "Refine Optional Details & Create" for item in at.title)
+    fetch.assert_not_called()
 
 
 def test_a_model_error_is_shown_not_crashed():
@@ -257,6 +381,30 @@ def test_loading_an_example_fills_the_form():
     at.button(key="load_example").click().run(timeout=30)
     assert at.text_input(key="product").value
     assert at.text_area(key="qualities").value
+
+
+def test_example_brief_survives_top_navigation_when_widget_state_was_reset():
+    at = fresh()
+    at.radio(key="copy_type_label").set_value("Carousel / Thread").run(timeout=30)
+    at.button(key="load_example").click().run(timeout=30)
+    expected_product = at.text_input(key="product").value
+    expected_audience = at.text_input(key="audience").value
+    expected_qualities = at.text_area(key="qualities").value
+    at.button(key="next_step_2").click().run(timeout=30)
+
+    # AppTest retains hidden widgets; emulate the stale defaults Streamlit can leave
+    # after top-navigation drops a page's widget state.
+    at.session_state["copy_type_label"] = "Video script"
+    at.session_state["product"] = ""
+    at.session_state["audience"] = ""
+    at.session_state["qualities"] = ""
+    at.switch_page("app_pages/workspace.py").run(timeout=30)
+
+    assert not at.exception
+    assert at.radio(key="copy_type_label").value == "Carousel / Thread"
+    assert at.text_input(key="product").value == expected_product
+    assert at.text_input(key="audience").value == expected_audience
+    assert at.text_area(key="qualities").value == expected_qualities
 
 
 def test_campaign_pack_uses_one_request_and_sends_only_its_video_asset_to_the_builder():
@@ -418,7 +566,12 @@ def test_url_autofill_updates_brief_fields_and_keeps_page_context():
     assert at.text_input(key="product").value == "Steel insulated bottle"
     assert at.text_area(key="qualities").value == "Keeps drinks cold\nLeak-proof lid"
     assert at.session_state["page_context"] == PAGE.text
-    assert at.success
+    assert any(
+        "Read Steel insulated bottle" in item.value
+        and "product" in item.value
+        and "main benefits" in item.value
+        for item in at.success
+    )
 
 
 def test_url_only_brief_fetches_page_text_and_generates_in_one_request():

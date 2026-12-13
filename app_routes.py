@@ -49,3 +49,11 @@ HISTORY_PAGE = st.Page(
     help="Revisit generated work and saved reviews.",
     url_path="saved-history",
 )
+
+
+def navigation_group_for_path(url_path: str) -> str | None:
+    if url_path in {WORKSPACE_PAGE.url_path, STEP2_PAGE.url_path}:
+        return "Create"
+    if url_path in {OUTPUT_PAGE.url_path, VIDEO_PAGE.url_path, HISTORY_PAGE.url_path}:
+        return "Studio"
+    return None

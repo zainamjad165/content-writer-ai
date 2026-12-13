@@ -24,7 +24,7 @@ def reuse_brief(position: int) -> None:
         remember_form_state()
         st.switch_page(WORKSPACE_PAGE)
 
-restore_form_state()
+restore_form_state(active_page="history")
 history_requested = st.session_state.pop("history_requested", False)
 config = render_workspace_access(active_page="history")
 load_account_data(config)
@@ -41,7 +41,7 @@ st.title("Saved History")
 st.caption(
     "Your recent work and feedback, restored when you sign in."
     if is_account else
-    "Guest history is temporary to this app session and is not saved to an account."
+    "Guest work is temporary to this app session and is not saved to an account."
 )
 
 history_tab, review_tab = st.tabs(["Generated History", "Saved Reviews"])
@@ -104,6 +104,11 @@ with history_tab:
                 st.error(upload_result[1])
     else:
         st.info("Your generated results will appear here.")
+        st.page_link(
+            WORKSPACE_PAGE,
+            label="Start a brief",
+            icon=":material/edit_note:",
+        )
 
 local_reviews_csv = feedback_csv_bytes(FEEDBACK_FILE)
 if local_reviews_csv:

@@ -242,6 +242,14 @@ def test_prompt_includes_single_pass_constraints_and_selected_tones():
     assert "Tap the link in bio and order yours today" in user and "Keeps cold" in user
 
 
+def test_script_and_campaign_prompts_reject_invented_personal_experiences():
+    for copy_type in ("script", "campaign"):
+        system, _ = build_prompt(
+            make_brief(copy_type=copy_type), rules="r", examples=[])
+        assert "do not invent a speaker's personal product use" in system
+        assert "otherwise use neutral or second-person wording" in system
+
+
 def test_google_ad_character_limits_are_in_the_generation_prompt():
     system, _ = build_prompt(
         make_brief(copy_type="ad", platform="Google search ad"), rules="r", examples=[])
