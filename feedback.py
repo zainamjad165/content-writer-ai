@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import csv
+import math
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -70,6 +72,8 @@ def notify_developer(row: dict, webhook_url: str) -> bool:
 # Discord log: every generation and the details the user entered
 # ---------------------------------------------------------------------------
 DISCORD_LIMIT = 1900          # Discord allows 2000 characters per message
+MAX_DISCORD_RATE_LIMIT_RETRIES = 3
+MAX_DISCORD_RATE_LIMIT_WAIT = 30
 
 
 def _clean(text: str) -> str:
@@ -208,32 +212,73 @@ def history_messages(sid: str, history: list) -> list:
     return messages
 
 
-def _post_one(webhook_url: str, content: str) -> bool:
-    for attempt in range(2):
+def _rate_limit_wait(response) -> float:
+    try:
+        body = response.json()
+    except (ValueError, requests.RequestException):
+        body = {}
+    wait = body.get("retry_after") if isinstance(body, dict) else None
+    if wait is None:
+        headers = getattr(response, "headers", {})
+        wait = headers.get("Retry-After") or headers.get("X-RateLimit-Reset-After")
+    try:
+        wait = float(wait)
+    except (TypeError, ValueError):
+        return 1.0
+    return wait if math.isfinite(wait) and wait >= 0 else 1.0
+
+
+def _post_one(webhook_url: str, content: str) -> str | None:
+    retries = 0
+    while True:
         try:
             r = requests.post(webhook_url, json={"content": content}, timeout=15)
-        except requests.RequestException:
-            return False
-        if r.status_code == 429 and attempt == 0:      # Discord asks us to slow down
-            try:
-                wait = float(r.json().get("retry_after", 1))
-            except Exception:
-                wait = 1.0
-            time.sleep(min(wait, 5))
+        except requests.RequestException as error:
+            return f"network error ({type(error).__name__})"
+        if r.status_code == 429:
+            if retries >= MAX_DISCORD_RATE_LIMIT_RETRIES:
+                return "rate limit persisted after retries (HTTP 429)"
+            wait = _rate_limit_wait(r)
+            if wait > MAX_DISCORD_RATE_LIMIT_WAIT:
+                return "rate-limit wait exceeded the 30-second retry limit (HTTP 429)"
+            time.sleep(wait)
+            retries += 1
             continue
-        return r.status_code < 300
-    return False
+        if r.status_code >= 300:
+            return f"HTTP {r.status_code}"
+        return None
+
+
+@dataclass(frozen=True)
+class DiscordPostResult:
+    sent: int
+    total: int
+    failures: tuple[str, ...]
+
+    @property
+    def success(self) -> bool:
+        return not self.failures
+
+
+def post_discord_result(webhook_url: str, messages: list, pause: float = 0.6) -> DiscordPostResult:
+    """Send messages sequentially and retain safe details for failed deliveries."""
+    if not webhook_url:
+        return DiscordPostResult(0, len(messages), ("webhook URL is not configured",))
+    sent = 0
+    failures = []
+    for text in messages:
+        failure = _post_one(webhook_url, text)
+        if failure:
+            failures.append(failure)
+        else:
+            sent += 1
+        time.sleep(pause)                              # stay under Discord's rate limit
+    return DiscordPostResult(sent, len(messages), tuple(failures))
 
 
 def post_discord(webhook_url: str, messages: list, pause: float = 0.6) -> bool:
     """Send messages one after another. Never raises."""
-    if not webhook_url:
-        return False
-    ok = True
-    for text in messages:
-        ok = _post_one(webhook_url, text) and ok
-        time.sleep(pause)                              # stay under Discord's rate limit
-    return ok
+    return post_discord_result(webhook_url, messages, pause).success
 
 
 def post_discord_async(webhook_url: str, messages: list):

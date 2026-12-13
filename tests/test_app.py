@@ -626,6 +626,31 @@ def test_history_download_sends_a_formatted_result_only_after_explicit_consent(m
                for item in at.success)
 
 
+def test_history_download_explains_partial_discord_delivery(monkeypatch):
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.test/webhook")
+    with patch("llm.generate", return_value=GOOD):
+        at = fill(fresh())
+        at.button(key="submit").click().run(timeout=30)
+        at.button(key="open_history").click().run(timeout=30)
+
+    responses = iter([
+        type("Response", (), {"status_code": 204})(),
+        type("Response", (), {"status_code": 401})(),
+    ])
+    with patch("history_ui.history_messages", return_value=["first", "second"]), \
+            patch("feedback.requests.post", side_effect=lambda *a, **k: next(responses)):
+        at.checkbox(key="history_discord_consent").set_value(True)
+        at.download_button(key="dl_history").click().run(timeout=30)
+
+    assert not at.exception
+    assert any(
+        "Discord confirmed 1 of 2 history messages" in item.value
+        and "check before retrying" in item.value
+        and "HTTP 401" in item.value
+        for item in at.error
+    )
+
+
 def test_logging_consent_defaults_off():
     at = fresh()
     boxes = [c for c in at.checkbox if c.key == "share_consent"]

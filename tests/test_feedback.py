@@ -86,7 +86,8 @@ def test_discord_message_shows_version_note(monkeypatch):
 # Discord log of everything the tool does
 # ---------------------------------------------------------------------------
 from feedback import (DISCORD_LIMIT, block_messages, brief_lines, chunk_text,
-                      generation_messages, history_messages, post_discord, post_discord_async)
+                      generation_messages, history_messages, post_discord, post_discord_async,
+                      post_discord_result)
 from prompt import Brief
 
 
@@ -219,6 +220,70 @@ def test_post_discord_sends_every_message_in_order_and_survives_a_rate_limit(mon
     monkeypatch.setattr("feedback.requests.post", fake_post)
     assert post_discord("https://hook", ["one", "two", "three"]) is True
     assert calls == ["one", "two", "two", "three"]          # "two" was retried once
+
+
+def test_post_discord_honors_rate_limit_waits_longer_than_five_seconds(monkeypatch):
+    waits = []
+
+    class R:
+        def __init__(self, status, body=None, headers=None):
+            self.status_code = status
+            self._body = body or {}
+            self.headers = headers or {}
+
+        def json(self):
+            return self._body
+
+    answers = [R(429, {"retry_after": 8}), R(204)]
+    monkeypatch.setattr("feedback.requests.post", lambda *a, **k: answers.pop(0))
+    monkeypatch.setattr("feedback.time.sleep", waits.append)
+
+    assert post_discord("https://hook", ["message"], pause=0) is True
+    assert waits == [8, 0]
+
+
+def test_post_discord_retries_repeated_rate_limits_and_reports_partial_delivery(monkeypatch):
+    monkeypatch.setattr("feedback.time.sleep", lambda _: None)
+
+    class R:
+        status_code = 429
+        headers = {"Retry-After": "0.25"}
+
+        def json(self):
+            return {}
+
+    calls = []
+
+    def fake_post(*args, **kwargs):
+        calls.append(kwargs["json"]["content"])
+        if len(calls) == 1:
+            response = type("Response", (), {"status_code": 204})()
+        else:
+            response = R()
+        return response
+
+    monkeypatch.setattr("feedback.requests.post", fake_post)
+    result = post_discord_result("https://hook", ["delivered", "failed"], pause=0)
+
+    assert calls == ["delivered", "failed", "failed", "failed", "failed"]
+    assert (result.sent, result.total) == (1, 2)
+    assert result.success is False
+    assert result.failures == ("rate limit persisted after retries (HTTP 429)",)
+
+
+def test_post_discord_result_reports_http_status_without_retrying_non_rate_limits(monkeypatch):
+    monkeypatch.setattr("feedback.time.sleep", lambda _: None)
+    calls = []
+
+    class R:
+        status_code = 401
+
+    monkeypatch.setattr("feedback.requests.post", lambda *a, **k: calls.append(1) or R())
+    result = post_discord_result("https://hook", ["message"], pause=0)
+
+    assert calls == [1]
+    assert result.sent == 0 and result.total == 1
+    assert result.failures == ("HTTP 401",)
 
 
 def test_post_discord_never_raises_and_needs_a_url(monkeypatch):

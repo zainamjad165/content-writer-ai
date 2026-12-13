@@ -8,7 +8,7 @@ import streamlit as st
 
 from app_config import get_setting
 from auth import SupabaseConfig, SupabaseError
-from feedback import DiscordExportError, history_messages, post_discord
+from feedback import DiscordExportError, history_messages, post_discord_result
 import persistence
 from prompt import Brief
 from account_ui import clear_account_session
@@ -89,8 +89,13 @@ def send_history_on_download() -> None:
         return
     try:
         messages = history_messages(st.session_state.setdefault("sid", uuid.uuid4().hex[:6]), history)
-        if not post_discord(webhook_url, messages):
-            raise DiscordExportError("Discord could not receive all history results. Try again.")
+        result = post_discord_result(webhook_url, messages)
+        if not result.success:
+            reasons = ", ".join(dict.fromkeys(result.failures))
+            raise DiscordExportError(
+                f"Discord confirmed {result.sent} of {result.total} history messages. "
+                f"Some may already be in the channel; check before retrying. ({reasons})"
+            )
     except DiscordExportError as error:
         st.session_state["history_discord_result"] = ("error", str(error))
     else:
