@@ -11,8 +11,6 @@ RULES_FILE = BASE_DIR / "rules.md"          # general rules for every copy type
 RULES_DIR = BASE_DIR / "rules"              # one extra rules file per copy type
 EXAMPLES_DIR = BASE_DIR / "examples"
 
-VERSION_SEPARATOR = "===VERSION==="
-
 TONES = ["Friendly", "High-energy / punchy", "Professional", "Funny", "Luxury / premium",
          "Urgent / exciting", "Emotional"]
 
@@ -694,15 +692,20 @@ def build_prompt(brief: Brief, rules: str | None = None, examples: list | None =
         (
             "Write exactly 1 version. It must include ALL key qualities in the brief. "
             "Use the extra notes only if there is space. "
-            "Output only the copy itself: no version number, notes or explanations."
+            "Within its content string, include only the copy: no version number, notes or explanations."
             if version_count == 1 else
             f"Write exactly {version_count} versions, in the order specified above. EVERY version must include ALL "
             "key qualities in the brief. Make the versions differ in hook, angle, and wording, never in facts or "
             "which qualities they cover. "
             "Use the extra notes only if there is space. "
-            f"Put the line {VERSION_SEPARATOR} between versions and nowhere else. "
-            "Output only the copy itself: no version numbers, notes or explanations."
+            "Output each version's copy without version numbers, notes or explanations."
         ),
+        "",
+        "RESPONSE ENVELOPE:",
+        "Return a JSON object with exactly one key, \"versions\". Its value must be an array "
+        f"of exactly {version_count} objects, each with one string key, \"content\". "
+        "Put only the requested copy in each content string. Preserve its requested labels and "
+        "line breaks. Do not wrap the JSON in Markdown fences or add other keys or commentary.",
     ]
 
     lines = _brief_lines(brief, ct, platform, length_text, tone_text=tone_text,
@@ -749,12 +752,6 @@ def campaign_pack_text(assets: dict[str, str]) -> str:
         f"===SOCIAL CAPTION===\n{assets['Social Caption'].strip()}\n\n"
         f"===AD COPY===\n{assets['Ad Copy'].strip()}"
     )
-
-
-def parse_versions(text: str) -> list:
-    parts = [p.strip() for p in text.split(VERSION_SEPARATOR)]
-    parts = [p for p in parts if p]
-    return parts or ([text.strip()] if text.strip() else [])
 
 
 _LIMIT_RE = re.compile(r"^\s*(HEADLINE|DESCRIPTION)\s*\d*\s*:\s*(.+)$", re.IGNORECASE)

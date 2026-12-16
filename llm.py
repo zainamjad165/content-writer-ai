@@ -5,6 +5,20 @@ import requests
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-flash-lite-latest"
+OUTPUT_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "versions": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {"content": {"type": "STRING"}},
+                "required": ["content"],
+            },
+        },
+    },
+    "required": ["versions"],
+}
 
 
 class LLMError(Exception):
@@ -30,12 +44,18 @@ def _friendly_error(status: int, body: dict | None) -> str:
     return f"Unexpected error ({status}): {msg}"
 
 
-def _generate_one(system, user, api_key, model, temperature, timeout, http) -> str:
+def _generate_one(system, user, api_key, model, temperature, timeout, http,
+                  response_schema: dict | None = None) -> str:
     payload = {
         "system_instruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": user}]}],
         "generationConfig": {"temperature": temperature, "maxOutputTokens": 4096},
     }
+    if response_schema:
+        payload["generationConfig"].update({
+            "responseMimeType": "application/json",
+            "responseSchema": response_schema,
+        })
     headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
     url = API_URL.format(model=model.strip() or DEFAULT_MODEL)
 
@@ -60,11 +80,14 @@ def generate(
     temperature: float = 0.9,
     timeout: int = 60,
     session: requests.Session | None = None,
+    response_schema: dict | None = None,
 ) -> str:
     if not api_key:
         raise LLMError("No API key found. Add GEMINI_API_KEY (see README).")
     http = session or requests
-    return _generate_one(system, user, api_key, model, temperature, timeout, http)
+    return _generate_one(
+        system, user, api_key, model, temperature, timeout, http, response_schema
+    )
 
 
 def _extract_text(body: dict | None) -> str:

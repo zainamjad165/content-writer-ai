@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from llm import LLMError, generate
+from llm import LLMError, OUTPUT_SCHEMA, generate
 
 
 class FakeResp:
@@ -34,6 +34,14 @@ def test_success_joins_parts_and_sends_key_in_header():
     url, payload, headers = s.calls[0]
     assert headers["x-goog-api-key"] == "KEY" and "KEY" not in url
     assert payload["system_instruction"]["parts"][0]["text"] == "sys"
+
+
+def test_structured_output_adds_gemini_json_schema():
+    s = FakeSession(FakeResp(200, OK))
+    generate("sys", "usr", "KEY", session=s, response_schema=OUTPUT_SCHEMA)
+    generation_config = s.calls[0][1]["generationConfig"]
+    assert generation_config["responseMimeType"] == "application/json"
+    assert generation_config["responseSchema"] == OUTPUT_SCHEMA
 
 
 def test_missing_key():

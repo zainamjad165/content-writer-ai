@@ -94,17 +94,19 @@ def types(sources):
     return [s["type"] for s in sources]
 
 
-def test_auto_sources_use_uploaded_pictures_or_text_cards():
+def test_auto_sources_use_uploaded_pictures_illustrations_or_text_cards():
     sources = assign_sources(segs(), n_images=2)
     assert types(sources) == ["image"] * 4
     assert [s["image_index"] for s in sources] == [0, 1, 0, 1]
     assert set(types(assign_sources(segs(), n_images=0))) == {"card"}
+    assert set(types(assign_sources(segs(), n_images=0, illustrations=True))) == {"illustration"}
+    assert types(assign_sources(segs(), n_images=2, illustrations=True)) == ["image"] * 4
 
 
 def test_the_person_can_override_any_segment():
-    overrides = {0: "Text card", 1: "My product image", 2: "Text card", 3: "Auto"}
-    sources = assign_sources(segs(), 1, overrides=overrides)
-    assert types(sources) == ["card", "image", "card", "image"]
+    overrides = {0: "Text card", 1: "My product image", 2: "AI illustration", 3: "Auto"}
+    sources = assign_sources(segs(), 1, overrides=overrides, illustrations=True)
+    assert types(sources) == ["card", "image", "illustration", "image"]
     assert types(assign_sources(segs(), 0, overrides={0: "My product image"}))[0] == "card"
 
 

@@ -14,7 +14,7 @@ relevant examples, along with explicit length, claim, benefit and formatting con
 - Five-slide Instagram carousels and connected X / Twitter threads
 - Short vertical MP4 videos from any approved script, with a free English voiceover
   (pick the voice and speed, and preview it before you build), optional uploaded
-  product pictures, or clean text cards
+  product pictures, free locally rendered AI-directed illustrations, or clean text cards
 
 ## How generation works
 
@@ -22,9 +22,10 @@ relevant examples, along with explicit length, claim, benefit and formatting con
 2. The app builds one comprehensive prompt from your brief, the writing rules in
    `rules.md` and `rules/*.md`, relevant examples from `examples/`, and strict output
    constraints such as required benefits, supported facts, length and formatting.
-3. Gemini returns the requested copy in one API request. The app displays the returned
-   versions ready to copy or send to the video builder; it does not run a separate
-   validation, correction or refinement request.
+3. Gemini returns structured JSON containing the requested versions. The app validates
+   version counts, format structure and writing constraints locally. If checks fail, it
+   makes one correction request with the specific issues; if problems remain, the copy is
+   shown with warnings so you can review it.
 
 ## Run it locally
 
@@ -79,6 +80,17 @@ before the first generation, with clear empty states. **Saved History** provides
 review exports and lets users load a previous brief back into Step 1. MP4 downloads contain
 the original rendered video (720 × 1280); the responsive in-page preview does not resize the
 downloaded file.
+
+When no product pictures are uploaded, Video Maker can create stylized illustrated scenes
+locally from the script's visual directions. This makes no image-generation API calls and
+adds no image-generation cost. These illustrations are graphic art, not photorealistic
+images or accurate screenshots of the product; use uploaded screenshots when the exact UI
+needs to appear.
+
+The Video Maker's **Edit storyboard** panel lets you adjust shot length, visual direction,
+voiceover, on-screen text, captions and visual source for each scene. You can also reorder,
+duplicate, add, delete or reset scenes before rebuilding. Selected durations are minimums:
+if narration needs longer, it is kept intact and the rendered duration is shown with a note.
 
 The `keep-awake` GitHub Action pings the app every 6 hours so visitors never see the
 Streamlit sleep screen.

@@ -4,9 +4,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from prompt import (COPY_TYPES, LOCALIZATION_CHOICES, VERSION_SEPARATOR, Brief, build_prompt,
-                    limit_warnings, load_examples, load_rules, parse_campaign_pack,
-                    numbered_thread_text, parse_carousel_slides, parse_versions, pick_examples)
+from prompt import (COPY_TYPES, LOCALIZATION_CHOICES, Brief, build_prompt, limit_warnings,
+                    load_examples, load_rules, parse_campaign_pack, numbered_thread_text,
+                    parse_carousel_slides, pick_examples)
 
 
 def make_brief(**kw):
@@ -28,7 +28,8 @@ def test_blank_qualities_dropped():
 def test_script_prompt_contains_brief_and_rules():
     system, user = build_prompt(make_brief(length="15 seconds"),
                                 rules="RULE-X", examples=[])
-    assert "RULE-X" in system and VERSION_SEPARATOR in system
+    assert "RULE-X" in system and 'JSON object with exactly one key, "versions"' in system
+    assert '"content"' in system
     assert "Steel bottle" in user
     assert "35-45 spoken words" in user and "Free delivery" in user
 
@@ -104,13 +105,6 @@ def test_bad_example_file_is_skipped(tmp_path):
     (tmp_path / "good.json").write_text(json.dumps(
         [{"brief": {"product": "x"}, "output": "hello?"}]))
     assert len(load_examples(tmp_path)) == 1
-
-
-def test_parse_versions():
-    text = f"one\n{VERSION_SEPARATOR}\ntwo\n{VERSION_SEPARATOR}\n"
-    assert parse_versions(text) == ["one", "two"]
-    assert parse_versions("just one") == ["just one"]
-    assert parse_versions("  ") == []
 
 
 def test_prompt_demands_every_key_quality_in_every_version():

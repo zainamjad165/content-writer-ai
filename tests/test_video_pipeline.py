@@ -9,6 +9,7 @@ import video_pipeline
 from media import info, make_picture, make_tone
 from prompt import Brief
 from video_assets import AssetError
+from video_editor import EditableScene, initial_scenes, scene_edits_changed, serialize_scenes
 from video_pipeline import MAX_IMAGES, VideoRequest, build_plan, make_video
 from video_render import RenderError, RenderResult
 
@@ -36,6 +37,50 @@ def brief(**kw):
                 copy_type="script", format="Shot-by-shot (timestamps)", language="English")
     base.update(kw)
     return Brief(**base)
+
+
+def test_initial_scenes_keep_script_content_and_initialize_captions():
+    scenes = initial_scenes(
+        "0-3s\nVISUAL: Bottle on a desk.\nVOICEOVER: Cold water all day.\nON-SCREEN TEXT: 24 HOURS",
+        brief(),
+    )
+
+    assert len(scenes) == 1
+    assert scenes[0].seconds == 3
+    assert scenes[0].visual == "Bottle on a desk."
+    assert scenes[0].voiceover == scenes[0].caption == "Cold water all day."
+    assert scenes[0].on_screen == "24 HOURS"
+    assert scenes[0].source == "Auto"
+
+
+def test_scene_edits_serialize_in_order_with_contiguous_timing():
+    scenes = [
+        EditableScene("one", 3, "Bottle on a desk.", "Cold water.", "24 HOURS", "Cold water."),
+        EditableScene("two", 2, "A hand picks it up.", "Take it anywhere.", "", "Take it anywhere."),
+    ]
+
+    text = serialize_scenes(scenes)
+
+    assert "0-3s\nVISUAL: Bottle on a desk.\nVOICEOVER: Cold water.\nON-SCREEN TEXT: 24 HOURS" in text
+    assert "3-5s\nVISUAL: A hand picks it up.\nVOICEOVER: Take it anywhere." in text
+    assert not scene_edits_changed(scenes, [
+        EditableScene("different-id", 3, "Bottle on a desk.", "Cold water.", "24 HOURS", "Cold water."),
+        EditableScene("another-id", 2, "A hand picks it up.", "Take it anywhere.", "", "Take it anywhere."),
+    ])
+
+
+@pytest.mark.parametrize(
+    ("scenes", "message"),
+    [
+        ([], "at least one scene"),
+        ([EditableScene("one", 0, "A visual", "", "", "")], "at least one whole second"),
+        ([EditableScene("one", 91, "A visual", "", "", "")], "cannot total more than 90"),
+        ([EditableScene("one", 2, "", "", "", "")], "Each scene needs"),
+    ],
+)
+def test_invalid_storyboards_are_rejected(scenes, message):
+    with pytest.raises(ValueError, match=message):
+        serialize_scenes(scenes)
 
 
 @pytest.fixture
@@ -128,6 +173,16 @@ def test_with_nothing_to_show_every_part_is_a_text_card(tmp_path, monkeypatch):
     assert captured["items"][0]["card_title"] == "Trail running shoes"
 
 
+def test_free_illustrations_use_ai_visual_directions_without_images(tmp_path, monkeypatch):
+    captured = stub_render(monkeypatch)
+    request = VideoRequest(SHORT, brief(), voice=False, illustrations=True)
+    assert {row["source"] for row in build_plan(request)} == {"Free AI-directed illustration"}
+
+    make_video(request, tmp_path)
+    assert [item["bg"] for item in captured["items"]] == ["illustration"] * 3
+    assert captured["items"][0]["visual"] == "Runner jogs across an open field at sunrise."
+
+
 def test_on_screen_text_and_captions_follow_simple_rules(tmp_path, monkeypatch):
     captured = stub_render(monkeypatch)
     make_video(VideoRequest(SHORT, brief(), voice=False, captions=False), tmp_path)
@@ -141,6 +196,25 @@ def test_on_screen_text_and_captions_follow_simple_rules(tmp_path, monkeypatch):
     assert all(i["text"] == "" and i["caption"] == "" for i in captured["items"])
 
 
+def test_caption_overrides_can_change_or_hide_individual_captions(tmp_path, monkeypatch):
+    captured = stub_render(monkeypatch)
+    request = VideoRequest(
+        SHORT,
+        brief(),
+        voice=False,
+        captions=True,
+        caption_overrides={0: "", 1: "A shorter caption."},
+    )
+
+    make_video(request, tmp_path)
+
+    assert [item["caption"] for item in captured["items"]] == [
+        "",
+        "A shorter caption.",
+        "Tap the link in bio.",
+    ]
+
+
 def test_the_voice_makes_a_part_longer_but_never_shorter(tmp_path, monkeypatch):
     captured = stub_render(monkeypatch)
     text = "0-1s\nVISUAL: Street.\nVOICEOVER: A line that the tone will outlast.\nON-SCREEN TEXT: X\n\n1-4s\nVISUAL: Park.\nVOICEOVER: Short.\nON-SCREEN TEXT: Y"
@@ -148,6 +222,21 @@ def test_the_voice_makes_a_part_longer_but_never_shorter(tmp_path, monkeypatch):
     first, second = [i["duration"] for i in captured["items"]]
     assert first == pytest.approx(2.25, abs=0.1) and first > 2.0              # stretched to fit the voice plus a pause
     assert second == 3.0                                                       # a short line never shrinks its part
+
+
+def test_edited_voiceover_scenes_keep_selected_timing_and_report_extensions(tmp_path, monkeypatch):
+    captured = stub_render(monkeypatch)
+    text = "0-1s\nVOICEOVER: A line that needs more room."
+
+    result = make_video(
+        VideoRequest(text, brief(format="Voiceover only"), preserve_scene_timing=True),
+        tmp_path,
+        tts=lambda text, voice, path: make_tone(path, 2.0),
+    )
+
+    assert captured["items"][0]["duration"] == pytest.approx(2.25, abs=0.1)
+    assert result.notes and "extended scene(s) 1" in result.notes[0]
+    assert "planned 1.0s" in result.notes[0] and "rendered 2." in result.notes[0]
 
 
 def test_an_empty_script_is_refused_politely(tmp_path):

@@ -21,7 +21,7 @@ STOPWORDS = {
     "up", "out", "off", "down", "across", "between", "next", "near", "behind", "through",
 }
 PRODUCT_WORDS = {"product", "packshot", "logo", "unboxing"}
-SOURCE_CHOICES = ("Auto", "My product image", "Text card")
+SOURCE_CHOICES = ("Auto", "My product image", "AI illustration", "Text card")
 
 
 @dataclass
@@ -100,8 +100,9 @@ def plan_segments(text: str, brief: Brief) -> list:
     return segments
 
 
-def assign_sources(segments: list, n_images: int, overrides: dict | None = None) -> list:
-    """Choose an uploaded product image or a text card for each segment."""
+def assign_sources(segments: list, n_images: int, overrides: dict | None = None,
+                   illustrations: bool = False) -> list:
+    """Choose an uploaded picture, local AI-directed illustration, or text card per segment."""
     overrides = overrides or {}
     out, image_count = [], 0
     for index, _ in enumerate(segments):
@@ -110,9 +111,13 @@ def assign_sources(segments: list, n_images: int, overrides: dict | None = None)
             source = {"type": "card"}
         elif choice == "My product image":
             source = {"type": "image", "image_index": index % n_images} if n_images else {"type": "card"}
+        elif choice == "AI illustration" and illustrations:
+            source = {"type": "illustration"}
         elif n_images:
             source = {"type": "image", "image_index": image_count % n_images}
             image_count += 1
+        elif illustrations:
+            source = {"type": "illustration"}
         else:
             source = {"type": "card"}
         out.append(source)

@@ -1,6 +1,7 @@
 """Shared state, generation, and rendering helpers for the six studio pages."""
 from __future__ import annotations
 
+import json
 import shutil
 import tempfile
 import uuid
@@ -20,10 +21,10 @@ from app_config import BASE_DIR, get_setting
 from app_routes import OUTPUT_PAGE, STEP2_PAGE, VIDEO_PAGE, WORKSPACE_PAGE
 from auth import SupabaseConfig, SupabaseError
 from brief_state import apply_brief
-from checks import unsupported_personal_experiences
+from checks import run_checks, shot_list_problems, unsupported_personal_experiences
 from feedback import generation_messages, note_messages, post_discord_async
 from history_ui import load_account_data, make_review
-from llm import DEFAULT_MODEL, LLMError
+from llm import DEFAULT_MODEL, LLMError, OUTPUT_SCHEMA
 from page_context import PageContext, PageFetchError
 from prompt import (
     COPY_TYPES,
@@ -34,18 +35,19 @@ from prompt import (
     build_prompt,
     campaign_pack_text,
     get_copy_type,
+    is_shot_list,
     length_hint,
     numbered_thread_text,
     parse_campaign_pack,
     parse_carousel_slides,
-    parse_versions,
     spoken_text,
 )
 from exports import parse_shot_list
 from video_assets import AssetError
 from video_pipeline import MAX_IMAGES, VideoRequest
-from video_plan import SOURCE_CHOICES
+from video_plan import MAX_SEGMENTS, MAX_TOTAL_SECONDS, SOURCE_CHOICES
 from video_render import RenderError
+from video_editor import EditableScene, initial_scenes, scene_edits_changed, serialize_scenes
 
 MAX_TONES = 4
 VIDEO_LIMIT = 5
@@ -165,12 +167,12 @@ _FORM_WIDGET_KEYS = {
     "copy_type_label", "product", "audience", "qualities", "product_url",
     "natural_mode", "target_market", "offer", "pain_points", "cta", "tones",
     "language", "avoid", "extra", "buyer_awareness", "video_version",
-    "video_voice", "video_voice_label", "video_voice_speed",
+    "video_voice", "video_voice_label", "video_voice_speed", "video_illustrations",
     "history_discord_consent", "share_consent",
 }
 _FORM_WIDGET_PREFIXES = (
     "script_", "caption_", "ad_", "product_", "campaign_", "carousel_",
-    "video_captions_", "video_src_", "review_",
+    "video_captions_", "video_src_", "video_scene_data_", "video_scene_signature_", "review_",
 )
 
 
@@ -245,6 +247,93 @@ def _ai(system: str, user: str, temperature: float) -> str:
         get_setting("GEMINI_API_KEY"),
         model=get_setting("GEMINI_MODEL", DEFAULT_MODEL),
         temperature=temperature,
+        response_schema=OUTPUT_SCHEMA,
+    )
+
+
+class GeneratedResponseError(ValueError):
+    """The model did not return the structured response requested by the app."""
+
+
+def _decode_generated_response(text: str, expected_versions: int) -> list[str]:
+    try:
+        response = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise GeneratedResponseError(
+            "The response was not valid JSON in the required format."
+        ) from error
+    if not isinstance(response, dict) or set(response) != {"versions"}:
+        raise GeneratedResponseError(
+            'The response must be a JSON object containing only a "versions" array.'
+        )
+    versions = response["versions"]
+    if not isinstance(versions, list) or len(versions) != expected_versions:
+        raise GeneratedResponseError(
+            f"The response must contain exactly {expected_versions} version(s)."
+        )
+    drafts = []
+    for version in versions:
+        if (not isinstance(version, dict) or set(version) != {"content"}
+                or not isinstance(version["content"], str) or not version["content"].strip()):
+            raise GeneratedResponseError(
+                'Each version must contain only a non-empty string "content" field.'
+            )
+        drafts.append(version["content"].strip())
+    return drafts
+
+
+def _validate_generated_drafts(
+    drafts: list[str],
+    brief: Brief,
+    version_tones: list[str],
+    page_context: str,
+) -> tuple[list[str], list[str]]:
+    issues, blocking = [], []
+    for index, draft in enumerate(drafts):
+        tone = version_tones[min(index, len(version_tones) - 1)]
+        version_brief = replace(brief, tone=tone, versions=1)
+        if page_context:
+            version_brief = replace(
+                version_brief,
+                extra="\n".join(part for part in (version_brief.extra, page_context) if part),
+            )
+
+        if brief.copy_type == "campaign" and not parse_campaign_pack(draft):
+            problem = f"Version {index + 1}: the campaign must contain all three labeled sections."
+            issues.append(problem)
+            blocking.append(problem)
+        if brief.copy_type == "carousel" and not parse_carousel_slides(draft):
+            problem = f"Version {index + 1}: the carousel must contain five labeled slides."
+            issues.append(problem)
+            blocking.append(problem)
+        shot_text = draft
+        shot_brief = version_brief
+        if brief.copy_type == "campaign":
+            campaign_assets = parse_campaign_pack(draft)
+            if campaign_assets:
+                shot_text = campaign_assets["Video Script"]
+                shot_brief = replace(version_brief, copy_type="script")
+        if is_shot_list(shot_brief):
+            shot_issues = shot_list_problems(shot_text, shot_brief)
+            for issue in shot_issues:
+                problem = f"Version {index + 1}: {issue}"
+                issues.append(problem)
+                blocking.append(problem)
+
+        for issue in run_checks(draft, version_brief):
+            problem = f"Version {index + 1}: {issue}"
+            if problem not in issues:
+                issues.append(problem)
+    return issues, blocking
+
+
+def _repair_prompt(user_prompt: str, issues: list[str]) -> str:
+    return (
+        f"{user_prompt}\n\n"
+        "Your previous response failed these local validation checks:\n"
+        + "\n".join(f"- {issue}" for issue in issues)
+        + "\nReturn the complete corrected response in the exact required JSON format. "
+        "Correct these issues without changing supported facts or ignoring the original brief."
     )
 
 
@@ -563,63 +652,113 @@ def generate_copy(config: SupabaseConfig | None, copy_type) -> bool:
         page_context=page_context,
     )
     items, failure = [], ""
+    drafts, validation_issues, blocking_issues = [], [], []
     sid = st.session_state.setdefault("sid", uuid.uuid4().hex[:6])
     with st.status(f"Creating your {copy_type.noun}...", expanded=True) as status:
-        st.write("✍️ Sending your brief and all writing constraints to Gemini")
-        try:
-            text = _ai(system, user_prompt, CREATIVITY)
-        except LLMError as error:
-            failure = str(error)
-        else:
+        st.write("Sending your brief and formatting requirements to Gemini.")
+        for attempt in range(2):
+            current_prompt = (
+                user_prompt if attempt == 0
+                else _repair_prompt(user_prompt, validation_issues)
+            )
+            if attempt:
+                st.write("Checking the draft and requesting one correction.")
+            try:
+                text = _ai(system, current_prompt, CREATIVITY)
+            except LLMError as error:
+                if attempt == 0:
+                    failure = str(error)
+                elif drafts and not blocking_issues:
+                    validation_issues.append(
+                        f"Automatic correction could not be completed: {error}"
+                    )
+                else:
+                    failure = f"Automatic correction failed: {error}"
+                break
+
+            try:
+                candidate = _decode_generated_response(text, len(tone_sequence))
+            except GeneratedResponseError as error:
+                if attempt == 0:
+                    validation_issues = [str(error)]
+                    blocking_issues = [str(error)]
+                elif drafts and not blocking_issues:
+                    validation_issues.append(
+                        "The correction response was not valid JSON; the previous draft is shown."
+                    )
+                else:
+                    failure = str(error)
+                break
+
+            drafts = candidate
+            validation_issues, blocking_issues = _validate_generated_drafts(
+                drafts, prompt_brief, tone_sequence, page_context
+            )
+            if not validation_issues:
+                break
+            if attempt and blocking_issues:
+                if brief.copy_type == "carousel":
+                    failure = (
+                        "The AI returned an incomplete Carousel / Thread after one correction "
+                        "attempt. Please try again."
+                    )
+                elif brief.copy_type == "campaign":
+                    failure = (
+                        "The AI returned an incomplete campaign pack after one correction "
+                        "attempt. Please try again."
+                    )
+                else:
+                    failure = (
+                        "The AI returned an invalid shot list after one correction attempt. "
+                        "Please try again."
+                    )
+                break
+
+        if not failure and drafts:
             st.session_state["gen_count"] = angle + 1
-            drafts = parse_versions(text)
-            if drafts:
-                tone_counts = {}
-                for index, draft in enumerate(drafts):
-                    assets = parse_campaign_pack(draft) if brief.copy_type == "campaign" else None
-                    carousel_slides = (
-                        parse_carousel_slides(draft) if brief.copy_type == "carousel" else None
-                    )
-                    if brief.copy_type == "campaign" and not assets:
-                        failure = "The AI returned an incomplete campaign pack. Please try again."
-                        items = []
-                        break
-                    if brief.copy_type == "carousel" and not carousel_slides:
-                        failure = "The AI returned an incomplete Carousel / Thread. Please try again."
-                        items = []
-                        break
-                    tone = tone_sequence[min(index, len(tone_sequence) - 1)]
-                    tone_counts[tone] = tone_counts.get(tone, 0) + 1
-                    note = ""
-                    if _versions_setting() > 1:
-                        note = f"{tone} · option {tone_counts[tone]}"
-                    elif len(tones) > 1:
-                        note = tone
-                    tone_brief = replace(brief, tone=tone, versions=1)
-                    item_text = campaign_pack_text(assets) if assets else draft
-                    item = {"text": item_text, "note": note, "brief": tone_brief}
-                    if assets:
-                        item["assets"] = assets
-                    items.append(item)
-                if items and not failure:
-                    for item in items:
-                        _remember(item, config)
-                    _log_generation(
-                        sid,
-                        replace(brief, tone=", ".join(tones)),
-                        [{"text": item["text"], "note": "Shown to the user"} for item in items],
-                    )
-            else:
-                failure = "The AI returned nothing. Try again."
+            tone_counts = {}
+            for index, draft in enumerate(drafts):
+                assets = parse_campaign_pack(draft) if brief.copy_type == "campaign" else None
+                carousel_slides = (
+                    parse_carousel_slides(draft) if brief.copy_type == "carousel" else None
+                )
+                tone = tone_sequence[min(index, len(tone_sequence) - 1)]
+                tone_counts[tone] = tone_counts.get(tone, 0) + 1
+                note = ""
+                if _versions_setting() > 1:
+                    note = f"{tone} · option {tone_counts[tone]}"
+                elif len(tones) > 1:
+                    note = tone
+                tone_brief = replace(brief, tone=tone, versions=1)
+                item_text = campaign_pack_text(assets) if assets else draft
+                item = {"text": item_text, "note": note, "brief": tone_brief}
+                if assets:
+                    item["assets"] = assets
+                items.append(item)
+            for item in items:
+                _remember(item, config)
+            _log_generation(
+                sid,
+                replace(brief, tone=", ".join(tones)),
+                [{"text": item["text"], "note": "Shown to the user"} for item in items],
+            )
+        elif not failure:
+            failure = "The AI returned no usable content. Please try again."
         status.update(
-            label="Done" if items else "Could not finish",
+            label=("Done" if items and not validation_issues
+                   else "Done — review the validation notes" if items
+                   else "Could not finish"),
             state="complete" if items else "error",
         )
     if not items:
         st.error(failure)
         return False
     st.session_state.pop("video_result", None)
-    st.session_state["result"] = {"brief": brief, "versions": items}
+    st.session_state["result"] = {
+        "brief": brief,
+        "versions": items,
+        "validation_warnings": validation_issues,
+    }
     return True
 
 
@@ -633,7 +772,10 @@ def render_step2(config: SupabaseConfig | None) -> None:
     label, copy_type = _copy_type()
     st.caption("Create workflow · Step 2 of 2")
     st.title("Refine Optional Details & Create")
-    st.caption("Add optional channel-specific details, then create your draft in one Gemini request.")
+    st.caption(
+        "Add optional channel-specific details, then create your draft. "
+        "The app checks the result and may request one correction."
+    )
     with st.container(border=True, key="step2-core-summary"):
         st.markdown(
             f"**{copy_type.label}** · {st.session_state.get('product') or 'Product not entered'}"
@@ -775,6 +917,13 @@ def render_script_output(config: SupabaseConfig | None) -> None:
             st.warning(
                 "One or more drafts include a first-person product experience not stated in your "
                 "brief. Verify or edit it before using."
+            )
+        validation_warnings = result.get("validation_warnings", [])
+        if validation_warnings:
+            st.warning(
+                "Some requirements were still not met after one automatic correction attempt. "
+                "Review these notes before using the copy:\n\n"
+                + "\n".join(f"- {warning}" for warning in validation_warnings)
             )
     with st.container(border=True, key="output-card"):
         preview_tab, raw_tab = st.tabs(["Platform Preview", "Raw Text"], key="output_tabs")
@@ -953,8 +1102,8 @@ def render_video_maker() -> None:
     st.title("Video Maker")
     with st.container(border=True, key="video-card"):
         st.caption(
-            "Turn a script into a vertical video with product pictures or clean text cards, "
-            "optional voiceover, and on-screen captions."
+            "Turn a script into a vertical video with optional product pictures or free locally "
+            "drawn scene illustrations, voiceover, and captions."
         )
         if result:
             current_index = st.session_state.get("video_version", 0)
@@ -1016,6 +1165,21 @@ def render_video_maker() -> None:
             st.caption(f"Only the first {MAX_IMAGES} pictures are used.")
         elif cached_uploads and not uploads:
             st.caption("Previously selected pictures are kept for this browser session.")
+        want_illustrations = st.checkbox(
+            "Create AI-directed illustrations (free)",
+            value=True,
+            key="video_illustrations",
+            help=(
+                "Uses the script's visual directions to draw stylized scenes locally. "
+                "No image-generation API is called; these are not photorealistic or exact product screenshots."
+            ),
+        )
+        if want_illustrations:
+            st.caption(
+                "Drawn locally from the script's scene directions; stylized graphics, not exact product screenshots."
+            )
+        else:
+            st.caption("Turn this on for free locally rendered illustrations when you have no product pictures.")
         want_voice = st.checkbox(
             "Add a voiceover (free Microsoft voice)", value=True, key="video_voice",
         )
@@ -1079,22 +1243,198 @@ def render_video_maker() -> None:
             voice_name=voice_name,
             voice_rate=voice_rate,
             captions=want_captions,
+            illustrations=want_illustrations,
         )
         plan = video_pipeline.build_plan(video_request) if result and video_text else []
+        editor_valid = True
         if plan:
-            overrides = {}
-            with st.expander(f"What the video will show ({len(plan)} parts)"):
-                for row in plan:
-                    label = f"{row['time']}: {row['visual'] or row['voiceover']}"[:90]
-                    choice = st.selectbox(
-                        label,
-                        SOURCE_CHOICES,
-                        key=f"video_src_{picked}_{row['index']}",
-                        help=f"Automatic choice: {row['source']}",
+            data_key = f"video_scene_data_{picked}"
+            signature_key = f"video_scene_signature_{picked}"
+            signature = f"{video_brief.product}\0{video_text}"
+            original_scenes = initial_scenes(video_text, video_brief)
+            source_choices = tuple(
+                choice for choice in SOURCE_CHOICES
+                if (choice != "AI illustration" or want_illustrations)
+                and (choice != "My product image" or bool(pictures))
+            )
+            if st.session_state.get(signature_key) != signature:
+                scenes = original_scenes
+                for index, scene in enumerate(scenes):
+                    legacy_source = st.session_state.get(f"video_src_{picked}_{index}", "Auto")
+                    if legacy_source in source_choices:
+                        scene.source = legacy_source
+                st.session_state[signature_key] = signature
+                st.session_state[data_key] = scenes
+            scenes = st.session_state.get(data_key, original_scenes)
+            if not isinstance(scenes, list) or not all(
+                isinstance(scene, EditableScene) for scene in scenes
+            ):
+                scenes = original_scenes
+                st.session_state[data_key] = scenes
+
+            with st.expander(f"Edit storyboard ({len(scenes)} scenes)"):
+                st.caption(
+                    "Adjust scenes, then rebuild. After any edit, selected durations are minimums "
+                    "and voiceover may extend them; narration is never cut off. Unedited "
+                    "voiceover-only scripts continue to fit their timing to the narration."
+                )
+                with st.container(horizontal=True):
+                    add_scene = st.button(
+                        "Add scene",
+                        key=f"video_scene_action_{picked}_add",
+                        disabled=len(scenes) >= MAX_SEGMENTS,
+                        icon=":material/add:",
                     )
-                    if choice != "Auto":
-                        overrides[row["index"]] = choice
-            video_request.overrides = overrides
+                    reset_scenes = st.button(
+                        "Reset storyboard",
+                        key=f"video_scene_action_{picked}_reset",
+                        icon=":material/restart_alt:",
+                    )
+                if reset_scenes:
+                    scenes = original_scenes
+                    st.session_state[data_key] = scenes
+                    st.rerun()
+                if add_scene:
+                    scenes = [
+                        *scenes,
+                        EditableScene(
+                            scene_id=uuid.uuid4().hex[:12],
+                            seconds=3,
+                            visual="",
+                            voiceover="",
+                            on_screen="",
+                            caption="",
+                        ),
+                    ]
+                    st.session_state[data_key] = scenes
+                    st.rerun()
+
+                cursor = 0
+                for index, scene in enumerate(scenes):
+                    start = cursor
+                    cursor += scene.seconds
+                    with st.container(border=True):
+                        st.markdown(f"**Scene {index + 1}** · {start}-{cursor}s")
+                        scene.seconds = int(st.number_input(
+                            "Length (seconds)",
+                            min_value=1,
+                            max_value=MAX_TOTAL_SECONDS,
+                            value=scene.seconds,
+                            step=1,
+                            key=f"video_scene_field_{picked}_{scene.scene_id}_seconds",
+                        ))
+                        scene.visual = st.text_area(
+                            "Visual direction",
+                            value=scene.visual,
+                            key=f"video_scene_field_{picked}_{scene.scene_id}_visual",
+                            help="Describe what should appear in this scene.",
+                        )
+                        scene.voiceover = st.text_area(
+                            "Voiceover",
+                            value=scene.voiceover,
+                            key=f"video_scene_field_{picked}_{scene.scene_id}_voiceover",
+                        )
+                        scene.on_screen = st.text_input(
+                            "On-screen text",
+                            value=scene.on_screen,
+                            key=f"video_scene_field_{picked}_{scene.scene_id}_on_screen",
+                        )
+                        scene.caption = st.text_input(
+                            "Caption",
+                            value=scene.caption,
+                            key=f"video_scene_field_{picked}_{scene.scene_id}_caption",
+                            disabled=not want_captions,
+                            help="Leave blank to hide this scene's caption.",
+                        )
+                        source_key = (
+                            f"video_scene_field_{picked}_{scene.scene_id}_source"
+                        )
+                        if scene.source not in source_choices:
+                            scene.source = "Auto"
+                            if source_key in st.session_state:
+                                st.session_state[source_key] = "Auto"
+                        scene.source = st.selectbox(
+                            "Visual source",
+                            source_choices,
+                            index=source_choices.index(scene.source),
+                            key=source_key,
+                            help="Auto picks an available product picture, illustration, or text card.",
+                        )
+                        with st.container(horizontal=True):
+                            move_earlier = st.button(
+                                "Move earlier",
+                                key=f"video_scene_action_{picked}_{scene.scene_id}_up",
+                                disabled=index == 0,
+                                icon=":material/arrow_upward:",
+                            )
+                            move_later = st.button(
+                                "Move later",
+                                key=f"video_scene_action_{picked}_{scene.scene_id}_down",
+                                disabled=index == len(scenes) - 1,
+                                icon=":material/arrow_downward:",
+                            )
+                            duplicate_scene = st.button(
+                                "Duplicate",
+                                key=f"video_scene_action_{picked}_{scene.scene_id}_duplicate",
+                                disabled=len(scenes) >= MAX_SEGMENTS,
+                                icon=":material/content_copy:",
+                            )
+                            delete_scene = st.button(
+                                "Delete",
+                                key=f"video_scene_action_{picked}_{scene.scene_id}_delete",
+                                disabled=len(scenes) <= 1,
+                                icon=":material/delete:",
+                            )
+                    if move_earlier:
+                        scenes[index - 1], scenes[index] = scenes[index], scenes[index - 1]
+                        st.session_state[data_key] = scenes
+                        st.rerun()
+                    if move_later:
+                        scenes[index], scenes[index + 1] = scenes[index + 1], scenes[index]
+                        st.session_state[data_key] = scenes
+                        st.rerun()
+                    if duplicate_scene:
+                        scenes.insert(
+                            index + 1,
+                            replace(scene, scene_id=uuid.uuid4().hex[:12]),
+                        )
+                        st.session_state[data_key] = scenes
+                        st.rerun()
+                    if delete_scene:
+                        del scenes[index]
+                        st.session_state[data_key] = scenes
+                        st.rerun()
+                st.session_state[data_key] = scenes
+
+                total_seconds = sum(scene.seconds for scene in scenes)
+                if total_seconds > MAX_TOTAL_SECONDS:
+                    st.error(
+                        f"Scene durations cannot total more than {MAX_TOTAL_SECONDS} seconds."
+                    )
+                    editor_valid = False
+                else:
+                    st.caption(
+                        f"Selected scene lengths: {total_seconds} seconds; narration can change "
+                        "the rendered duration."
+                    )
+
+            changed = scene_edits_changed(scenes, original_scenes)
+            video_request.overrides = {
+                index: scene.source
+                for index, scene in enumerate(scenes)
+                if scene.source != "Auto"
+            }
+            video_request.caption_overrides = {
+                index: scene.caption for index, scene in enumerate(scenes)
+            }
+            if changed:
+                try:
+                    video_request.text = serialize_scenes(scenes)
+                    video_request.preserve_scene_timing = True
+                except ValueError as error:
+                    st.error(str(error))
+                    editor_valid = False
+            plan = video_pipeline.build_plan(video_request) if editor_valid else plan
         elif result:
             st.info("This output has no text to turn into a video.")
         if st.session_state.pop("video_handoff_requested", False):
@@ -1104,7 +1444,7 @@ def render_video_maker() -> None:
             "Make the video",
             key="make_video",
             type="primary",
-            disabled=not bool(plan),
+            disabled=not bool(plan) or not editor_valid,
             icon=":material/movie_creation:",
         )
         if make_video_clicked:
@@ -1156,7 +1496,7 @@ def render_video_maker() -> None:
                 key="dl_video",
                 icon=":material/download:",
             )
-            st.caption(f"{ready['seconds']:.0f} seconds · rendered at 720 × 1280.")
+            st.caption(f"{ready['seconds']:.1f} seconds · rendered at 720 × 1280.")
             for note in ready["notes"]:
                 st.warning(note)
             st.caption(
@@ -1178,7 +1518,8 @@ def render_workspace_footer() -> None:
             "product-page URL. If key fields are blank, the app fetches visible page text.\n"
             "2. **Build one prompt.** The app combines your details with the format rules and "
             "relevant examples.\n"
-            "3. **Generate once.** Gemini receives the complete brief in one request."
+            "3. **Generate and check.** Gemini returns structured copy. The app checks its "
+            "format and requirements, then requests one correction if needed."
         )
     privacy_file = BASE_DIR / "PRIVACY.md"
     if privacy_file.exists():

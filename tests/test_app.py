@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -14,8 +15,12 @@ from video_pipeline import VideoResult
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 
-GOOD = ("Why settle for warm water? This steel bottle keeps drinks cold for 24 hours and the lid "
-        "never leaks, so your bag stays dry. Get free delivery today. Tap the link and order now.")
+GOOD = (
+    "Why settle for warm water halfway through the day? This steel bottle keeps drinks cold for "
+    "24 hours, so every break has the refreshment you packed. The leak-proof lid helps keep your "
+    "bag dry when the day gets busy, from the morning commute to the trip home. Slip it into your "
+    "routine, take a sip when you need one, and tap the link to order yours today."
+)
 
 CAMPAIGN_RESPONSE = (
     "===VIDEO SCRIPT===\nA short spoken script for the video builder.\n\n"
@@ -42,6 +47,10 @@ PAGE = PageContext(
     text=("Page title: Steel insulated bottle\n"
           "Visible page text: Keeps drinks cold. Leak-proof lid. Free delivery this week."),
 )
+
+
+def structured_response(*versions):
+    return json.dumps({"versions": [{"content": text} for text in versions]})
 
 
 def fresh():
@@ -264,7 +273,7 @@ def test_signed_in_user_can_save_a_review_for_a_generated_result():
             patch("persistence.load_reviews", return_value=[]), \
             patch("persistence.save_history_item") as save_history, \
             patch("persistence.save_review", return_value=saved) as save_account_review, \
-            patch("llm.generate", return_value=GOOD):
+            patch("llm.generate", return_value=structured_response(GOOD)):
         at = AppTest.from_file(APP)
         at.session_state["auth_user"] = user
         at.run(timeout=30)
@@ -287,7 +296,7 @@ def test_signed_in_user_can_save_a_review_for_a_generated_result():
 
 
 def test_a_result_appears_after_generating():
-    with patch("llm.generate", return_value=GOOD):
+    with patch("llm.generate", return_value=structured_response(GOOD)):
         at = fill(fresh())
         at.button(key="submit").click().run(timeout=30)
     assert not at.exception
@@ -296,18 +305,24 @@ def test_a_result_appears_after_generating():
     assert not any(button.label == "Make a ad" for button in at.button)
 
 
-def test_unsupported_personal_experience_warning_preserves_output_and_single_pass():
+def test_unsupported_personal_experience_is_retried_and_warning_preserves_output():
     response = (
         "Would your bottle survive the commute? Mine failed twice before I switched to this bottle. "
         "This steel bottle keeps drinks cold for 24 hours and the lid never leaks, so your bag stays dry. "
         "Get free delivery today. Tap the link and order now."
     )
-    with patch("llm.generate", return_value=response) as generate:
+    with patch(
+        "llm.generate",
+        side_effect=[
+            structured_response(response),
+            LLMError("Free limit reached. Try again soon."),
+        ],
+    ) as generate:
         at = fill(fresh())
         at.button(key="submit").click().run(timeout=30)
 
     assert not at.exception
-    assert generate.call_count == 1
+    assert generate.call_count == 2
     assert any(
         "first-person product experience not stated in your brief" in item.value
         for item in at.warning
@@ -316,8 +331,7 @@ def test_unsupported_personal_experience_warning_preserves_output_and_single_pas
 
 
 def test_selected_tones_are_generated_in_one_request_without_refinement_actions():
-    response = f"{GOOD}\n===VERSION===\n{GOOD}"
-    with patch("llm.generate", return_value=response) as generate:
+    with patch("llm.generate", return_value=structured_response(GOOD, GOOD)) as generate:
         at = fill(fresh())
         at.multiselect(key="tones").set_value(["Friendly", "Professional"])
         at.button(key="submit").click().run(timeout=30)
@@ -407,7 +421,7 @@ def test_example_brief_survives_top_navigation_when_widget_state_was_reset():
     assert at.text_area(key="qualities").value == expected_qualities
 
 
-def test_campaign_pack_uses_one_request_and_sends_only_its_video_asset_to_the_builder():
+def test_campaign_pack_retries_validation_and_sends_its_video_asset_to_the_builder():
     captured = {}
 
     def fake_plan(request):
@@ -415,7 +429,7 @@ def test_campaign_pack_uses_one_request_and_sends_only_its_video_asset_to_the_bu
         captured["copy_type"] = request.brief.copy_type
         return []
 
-    with patch("llm.generate", return_value=CAMPAIGN_RESPONSE) as generate, \
+    with patch("llm.generate", return_value=structured_response(CAMPAIGN_RESPONSE)) as generate, \
             patch("video_pipeline.build_plan", side_effect=fake_plan):
         at = fresh()
         at.radio(key="copy_type_label").set_value("Full Campaign Pack").run()
@@ -431,7 +445,7 @@ def test_campaign_pack_uses_one_request_and_sends_only_its_video_asset_to_the_bu
         at.button(key="send_video_0").click().run(timeout=30)
 
     assert not at.exception
-    assert generate.call_count == 1
+    assert generate.call_count == 2
     assert captured == {
         "text": "A short spoken script for the video builder.",
         "copy_type": "script",
@@ -441,7 +455,7 @@ def test_campaign_pack_uses_one_request_and_sends_only_its_video_asset_to_the_bu
     assert "===SOCIAL CAPTION===" in history_text and "===AD COPY===" in history_text
 
 
-def test_carousel_thread_generates_once_and_sends_all_slides_to_video_builder():
+def test_carousel_thread_checks_output_and_sends_all_slides_to_video_builder():
     captured = {}
 
     def fake_plan(request):
@@ -449,7 +463,7 @@ def test_carousel_thread_generates_once_and_sends_all_slides_to_video_builder():
         captured["copy_type"] = request.brief.copy_type
         return []
 
-    with patch("llm.generate", return_value=CAROUSEL_RESPONSE) as generate, \
+    with patch("llm.generate", return_value=structured_response(CAROUSEL_RESPONSE)) as generate, \
             patch("video_pipeline.build_plan", side_effect=fake_plan):
         at = fresh()
         at.radio(key="copy_type_label").set_value("Carousel / Thread").run()
@@ -457,7 +471,7 @@ def test_carousel_thread_generates_once_and_sends_all_slides_to_video_builder():
         at.button(key="submit").click().run(timeout=30)
 
         assert not at.exception
-        assert generate.call_count == 1
+        assert generate.call_count == 2
         assert at.session_state["result"]["brief"].copy_type == "carousel"
         assert any("1/5 Still finding warm water" in code.value for code in at.code)
         at.button(key="send_video_0").click().run(timeout=30)
@@ -470,17 +484,37 @@ def test_carousel_thread_generates_once_and_sends_all_slides_to_video_builder():
 
 
 def test_incomplete_carousel_output_is_reported_instead_of_saved():
-    with patch("llm.generate", return_value="Only one slide.") as generate:
+    response = structured_response("Only one slide.")
+    with patch("llm.generate", return_value=response) as generate:
         at = fresh()
         at.radio(key="copy_type_label").set_value("Carousel / Thread").run()
         fill(at)
         at.button(key="submit").click().run(timeout=30)
 
     assert not at.exception
-    assert generate.call_count == 1
+    assert generate.call_count == 2
     assert not at.session_state.get("result")
     assert not at.session_state["history"]
     assert any("incomplete Carousel / Thread" in item.value for item in at.error)
+
+
+def test_invalid_carousel_is_repaired_once_before_displaying():
+    with patch(
+        "llm.generate",
+        side_effect=[
+            structured_response("Only one slide."),
+            structured_response(CAROUSEL_RESPONSE),
+        ],
+    ) as generate:
+        at = fresh()
+        at.radio(key="copy_type_label").set_value("Carousel / Thread").run()
+        fill(at)
+        at.button(key="submit").click().run(timeout=30)
+
+    assert not at.exception
+    assert generate.call_count == 2
+    assert "previous response failed these local validation checks" in generate.call_args_list[1].args[1]
+    assert at.session_state["result"]["versions"][0]["text"] == CAROUSEL_RESPONSE
 
 
 def test_history_page_restores_account_history_reviews_and_reuses_a_brief():
@@ -543,17 +577,45 @@ def test_video_download_state_keeps_the_rendered_mp4_bytes_unchanged(tmp_path):
     rendered = VideoResult(path=video_path, seconds=8.0, notes=[], plan=[{}])
     plan = [{"index": 0, "time": "0-8s", "visual": "", "voiceover": "A test script.",
              "source": "Text card"}]
-    with patch("llm.generate", return_value=GOOD), \
+    with patch("llm.generate", return_value=structured_response(GOOD)), \
             patch("video_pipeline.build_plan", return_value=plan), \
-            patch("video_pipeline.make_video", return_value=rendered):
+            patch("video_pipeline.make_video", return_value=rendered) as build_video:
         at = fill(fresh())
         at.button(key="submit").click().run(timeout=30)
         at.button(key="send_video_0").click().run(timeout=30)
+        scenes = at.session_state["video_scene_data_0"]
+        original_count = len(scenes)
+        at.button(key="video_scene_action_0_add").click().run(timeout=30)
+        added_scene = at.session_state["video_scene_data_0"][-1]
+        assert len(at.session_state["video_scene_data_0"]) == original_count + 1
+        at.button(
+            key=f"video_scene_action_0_{added_scene.scene_id}_delete"
+        ).click().run(timeout=30)
+        at.button(
+            key=f"video_scene_action_0_{scenes[1].scene_id}_up"
+        ).click().run(timeout=30)
+        assert at.session_state["video_scene_data_0"][0].scene_id == scenes[1].scene_id
+        reordered_scene = at.session_state["video_scene_data_0"][0]
+        at.button(
+            key=f"video_scene_action_0_{reordered_scene.scene_id}_duplicate"
+        ).click().run(timeout=30)
+        duplicate = at.session_state["video_scene_data_0"][1]
+        assert len(at.session_state["video_scene_data_0"]) == original_count + 1
+        at.button(
+            key=f"video_scene_action_0_{duplicate.scene_id}_delete"
+        ).click().run(timeout=30)
+        first_scene = at.session_state["video_scene_data_0"][0]
+        at.text_area(
+            key=f"video_scene_field_0_{first_scene.scene_id}_voiceover"
+        ).set_value("Edited voiceover for this scene.").run(timeout=30)
         at.button(key="make_video").click().run(timeout=30)
 
     assert not at.exception
     assert at.session_state["video_result"]["bytes"] == original_bytes
     assert any(button.key == "dl_video" for button in at.download_button)
+    request = build_video.call_args.args[0]
+    assert "VOICEOVER: Edited voiceover for this scene." in request.text
+    assert request.preserve_scene_timing
 
 
 def test_url_autofill_updates_brief_fields_and_keeps_page_context():
@@ -574,16 +636,16 @@ def test_url_autofill_updates_brief_fields_and_keeps_page_context():
     )
 
 
-def test_url_only_brief_fetches_page_text_and_generates_in_one_request():
+def test_url_only_brief_fetches_page_text_and_checks_generated_copy():
     with patch("page_context.fetch_page_context", return_value=PAGE), \
-            patch("llm.generate", return_value=GOOD) as generate:
+            patch("llm.generate", return_value=structured_response(GOOD)) as generate:
         at = fresh()
         at.text_input(key="product_url").set_value("https://shop.example/product").run()
         at.button(key="next_step_2").click().run(timeout=30)
         at.button(key="submit").click().run(timeout=30)
 
     assert not at.exception
-    assert generate.call_count == 1
+    assert generate.call_count == 2
     assert "Steel insulated bottle" in generate.call_args.args[1]
     assert PAGE.text in generate.call_args.args[1]
     assert any(GOOD[:20] in code.value for code in at.code)
@@ -602,7 +664,7 @@ def test_url_autofill_shows_a_friendly_error_for_blocked_or_unreachable_pages():
 
 def test_history_download_sends_a_formatted_result_only_after_explicit_consent(monkeypatch):
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.test/webhook")
-    with patch("llm.generate", return_value=GOOD):
+    with patch("llm.generate", return_value=structured_response(GOOD)):
         at = fill(fresh())
         at.button(key="submit").click().run(timeout=30)
         at.button(key="open_history").click().run(timeout=30)
@@ -628,7 +690,7 @@ def test_history_download_sends_a_formatted_result_only_after_explicit_consent(m
 
 def test_history_download_explains_partial_discord_delivery(monkeypatch):
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.test/webhook")
-    with patch("llm.generate", return_value=GOOD):
+    with patch("llm.generate", return_value=structured_response(GOOD)):
         at = fill(fresh())
         at.button(key="submit").click().run(timeout=30)
         at.button(key="open_history").click().run(timeout=30)

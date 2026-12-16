@@ -127,6 +127,134 @@ def card_png(title: str, index: int, path: Path) -> Path:
     return path
 
 
+def _illustration_style(description: str) -> str:
+    description = (description or "").lower()
+    if re.search(
+        r"\b(chart|graph|growth|finance|revenue|data|trend|statistic|percent|sales|budget|investment|stock|savings)\b",
+        description,
+    ):
+        return "chart"
+    if re.search(r"\b(timer|countdown|stopwatch|clock)\b|counting down", description):
+        return "timer"
+    if re.search(r"\b(step|steps|process|workflow|sequence|flowchart)\b", description):
+        return "process"
+    if re.search(r"\b(app|phone|mobile|screen|dashboard|interface|website|software)\b", description):
+        return "screen"
+    if re.search(
+        r"\b(person|people|someone|somebody|runner|customer|team|worker|founder|woman|man|student|creator|hiker)\b",
+        description,
+    ):
+        return "person"
+    if re.search(r"\b(hand|hands|unscrew|unscrewing|rinse|rinsing|wash|washing|cleaning)\b", description):
+        return "interaction"
+    if re.search(r"\b(product|packshot|bottle|shoe|box|package|device)\b", description):
+        return "product"
+    return "abstract"
+
+
+def illustration_png(title: str, description: str, index: int, path: Path) -> Path:
+    """Draw a stylized scene locally, guided by the script's visual description."""
+    top, bottom = CARD_COLORS[(index + 1) % len(CARD_COLORS)]
+    image = Image.new("RGB", (1080, 1920), top)
+    draw = ImageDraw.Draw(image)
+    for y in range(1920):
+        mix = y / 1919
+        color = tuple(int(top[c] + (bottom[c] - top[c]) * mix) for c in range(3))
+        draw.line((0, y, 1080, y), fill=color)
+
+    description = (description or "").lower()
+    style = _illustration_style(description)
+    accent = (255, 207, 105)
+    pale = (226, 238, 241)
+    panel = (18, 35, 54)
+
+    draw.ellipse((110, 510, 970, 1370), fill=(bottom[0] + 12, bottom[1] + 12, bottom[2] + 12))
+    if style == "chart":
+        draw.rounded_rectangle((145, 650, 935, 1320), radius=44, fill=panel, outline=pale, width=8)
+        draw.line((250, 1190, 850, 1190), fill=pale, width=6)
+        heights = (170, 285, 230, 390, 465)
+        points = []
+        for i, height in enumerate(heights):
+            x = 270 + i * 112
+            draw.rounded_rectangle((x, 1185 - height, x + 68, 1185), radius=18, fill=bottom)
+            points.append((x + 34, 1185 - height - 35))
+        draw.line(points, fill=accent, width=14, joint="curve")
+        for x, y in points:
+            draw.ellipse((x - 13, y - 13, x + 13, y + 13), fill=accent)
+    elif style == "timer":
+        draw.rounded_rectangle((175, 650, 905, 1340), radius=52, fill=panel, outline=pale, width=8)
+        draw.ellipse((320, 700, 760, 1140), fill=bottom, outline=pale, width=10)
+        draw.arc((350, 730, 730, 1110), start=210, end=315, fill=accent, width=26)
+        draw.line((540, 920, 540, 790), fill=panel, width=18)
+        draw.line((540, 920, 650, 990), fill=panel, width=18)
+        draw.ellipse((518, 898, 562, 942), fill=accent)
+        draw.rounded_rectangle((390, 1190, 690, 1260), radius=24, fill=pale)
+    elif style == "screen":
+        draw.rounded_rectangle((280, 540, 800, 1420), radius=76, fill=panel, outline=pale, width=12)
+        draw.rounded_rectangle((320, 620, 760, 1340), radius=30, fill=(239, 244, 241))
+        draw.rounded_rectangle((485, 575, 595, 590), radius=8, fill=pale)
+        draw.rounded_rectangle((360, 675, 720, 820), radius=22, fill=(214, 230, 226))
+        draw.ellipse((390, 710, 470, 790), fill=bottom)
+        draw.rounded_rectangle((495, 710, 680, 735), radius=12, fill=panel)
+        draw.rounded_rectangle((495, 755, 640, 775), radius=10, fill=(122, 145, 153))
+        draw.rounded_rectangle((360, 860, 720, 1285), radius=22, fill=(255, 255, 255))
+        for i, height in enumerate((125, 210, 165, 275)):
+            x = 405 + i * 70
+            draw.rounded_rectangle((x, 1220 - height, x + 38, 1220), radius=14, fill=bottom)
+    elif style == "process":
+        draw.rounded_rectangle((145, 700, 935, 1280), radius=44, fill=panel, outline=pale, width=8)
+        draw.line((290, 980, 790, 980), fill=pale, width=16)
+        for i, x in enumerate((300, 540, 780)):
+            draw.ellipse((x - 75, 905, x + 75, 1055), fill=bottom if i < 2 else accent, outline=pale, width=8)
+            draw.rounded_rectangle((x - 48, 1100, x + 48, 1130), radius=14, fill=pale)
+    elif style == "person":
+        if "backpack" in description:
+            draw.rounded_rectangle((650, 895, 820, 1190), radius=38, fill=panel, outline=pale, width=8)
+        draw.ellipse((215, 890, 900, 1460), fill=(24, 47, 67))
+        draw.ellipse((440, 665, 640, 865), fill=accent)
+        draw.rounded_rectangle((360, 845, 720, 1280), radius=150, fill=bottom)
+        draw.line((400, 1000, 235, 1190), fill=pale, width=48)
+        draw.line((680, 1000, 845, 1170), fill=pale, width=48)
+        draw.line((455, 1220, 395, 1460), fill=panel, width=56)
+        draw.line((625, 1220, 700, 1460), fill=panel, width=56)
+        if re.search(r"\b(product|bottle|shoe|device)\b", description):
+            draw.line((680, 1030, 770, 1110), fill=pale, width=38)
+            draw.rounded_rectangle((750, 1080, 815, 1240), radius=18, fill=bottom, outline=pale, width=6)
+            draw.rounded_rectangle((766, 1055, 800, 1090), radius=10, fill=panel)
+    elif style == "interaction":
+        draw.ellipse((225, 650, 855, 1400), fill=panel)
+        draw.rounded_rectangle((400, 760, 680, 1320), radius=44, fill=bottom, outline=pale, width=10)
+        draw.rounded_rectangle((455, 680, 625, 810), radius=30, fill=panel, outline=pale, width=8)
+        draw.rounded_rectangle((440, 930, 640, 1130), radius=28, fill=(239, 244, 241))
+        draw.line((120, 970, 380, 940), fill=pale, width=58)
+        draw.ellipse((330, 890, 455, 1015), fill=accent)
+        draw.line((960, 1180, 700, 1100), fill=pale, width=58)
+        draw.ellipse((620, 1040, 745, 1165), fill=accent)
+    elif style == "product":
+        draw.ellipse((225, 1190, 855, 1390), fill=panel)
+        draw.rounded_rectangle((350, 690, 730, 1240), radius=44, fill=bottom, outline=pale, width=10)
+        draw.rounded_rectangle((420, 755, 660, 815), radius=20, fill=panel)
+        draw.rounded_rectangle((400, 900, 680, 1090), radius=28, fill=(239, 244, 241))
+        draw.ellipse((495, 940, 585, 1030), fill=accent)
+    else:
+        draw.rounded_rectangle((185, 720, 895, 1270), radius=56, fill=panel, outline=pale, width=8)
+        draw.ellipse((365, 790, 715, 1140), fill=bottom)
+        draw.ellipse((445, 870, 635, 1060), fill=accent)
+        draw.rounded_rectangle((270, 1170, 810, 1205), radius=16, fill=pale)
+        draw.ellipse((225, 620, 285, 680), fill=accent)
+        draw.ellipse((795, 1320, 855, 1380), fill=pale)
+
+    if (title or "").strip():
+        size, lines = _fit(title.strip(), (76, 66, 56), 900, 2)
+        font = _font(" ".join(lines), size)
+        line_height = int(sum(font.getmetrics()) * 1.12)
+        for i, line in enumerate(lines):
+            draw.text((540, 330 + i * line_height), shape_text(line), font=_font(line, size),
+                      fill=(255, 255, 255), anchor="ma")
+    image.save(path, quality=92)
+    return path
+
+
 def prepare_image(data, dest: Path) -> Path:
     """Crop a customer's picture to fill a vertical frame. Refuses files that are not safe pictures."""
     raw = Path(data).read_bytes() if isinstance(data, (str, Path)) else bytes(data)
@@ -203,7 +331,7 @@ def _concat(exe: str, parts: list, out: Path, workdir: Path, name: str) -> None:
 
 
 def render_video(items: list, output: Path, workdir: Path, ffmpeg_exe=None, progress=None) -> RenderResult:
-    """items: [{'duration', 'bg': 'image'|'video'|'card', 'bg_path', 'text', 'caption', 'voice', 'card_title'}]"""
+    """Render segments with uploaded media, local illustrations, or text cards."""
     if not items:
         raise RenderError("There is nothing to put in the video.")
     exe = ffmpeg_exe or default_ffmpeg()
@@ -215,6 +343,10 @@ def render_video(items: list, output: Path, workdir: Path, ffmpeg_exe=None, prog
         item = dict(item)
         if item["bg"] == "card":
             item["bg_path"] = card_png(item.get("card_title", ""), i, workdir / f"card_{i}.jpg")
+        elif item["bg"] == "illustration":
+            item["bg_path"] = illustration_png(
+                item.get("card_title", ""), item.get("visual", ""), i, workdir / f"illustration_{i}.jpg",
+            )
         elif item["bg"] == "image":
             item["bg_path"] = prepare_image(item["bg_path"], workdir / f"image_{i}.jpg")
         overlay = text_overlay_png(item.get("text", ""), item.get("caption", ""), workdir / f"text_{i}.png")

@@ -9,7 +9,7 @@ from pathlib import Path
 from prompt import Brief
 from text_utils import tidy_text
 from video_assets import AssetError, media_duration, synthesize, voice_for
-from video_plan import assign_sources, final_durations, plan_segments
+from video_plan import MAX_TOTAL_SECONDS, assign_sources, final_durations, plan_segments
 from video_render import RenderError, default_ffmpeg, render_video
 
 MAX_IMAGES = 6
@@ -26,6 +26,9 @@ class VideoRequest:
     overrides: dict = field(default_factory=dict)       # segment index -> "My product image" etc.
     voice_name: str = ""                                # explicit Edge voice; blank keeps old default
     voice_rate: str = "+0%"                             # speed passed to edge-tts
+    illustrations: bool = False                        # local AI-directed illustrations, no image API
+    caption_overrides: dict = field(default_factory=dict)  # segment index -> caption, including ""
+    preserve_scene_timing: bool = False                 # edited storyboard durations are minimums
 
 
 @dataclass
@@ -39,13 +42,17 @@ class VideoResult:
 def describe_source(source: dict) -> str:
     if source["type"] == "image":
         return f"Your product image {source['image_index'] + 1}"
+    if source["type"] == "illustration":
+        return "Free AI-directed illustration"
     return "Text card"
 
 
 def build_plan(request: VideoRequest) -> list:
     """What the video will contain, without making anything. Used to show the plan first."""
     segments = plan_segments(request.text, request.brief)
-    sources = assign_sources(segments, len(request.images[:MAX_IMAGES]), request.overrides)
+    sources = assign_sources(
+        segments, len(request.images[:MAX_IMAGES]), request.overrides, request.illustrations,
+    )
     return [{"index": i, "time": f"{s.start:g}-{s.end:g}s", "visual": s.visual, "voiceover": s.voiceover,
              "on_screen": s.on_screen, "kind": s.kind, "source": describe_source(src)}
             for i, (s, src) in enumerate(zip(segments, sources))]
@@ -59,13 +66,17 @@ def _texts(segment, captions: bool) -> tuple:
 
 
 def _resolve_segment_source(segment, source, brief: Brief, duration: float,
-                            paths: list, captions: bool) -> dict:
+                            paths: list, captions: bool, caption_override=None) -> dict:
     bg, bg_path = "card", None
     if source["type"] == "image":
         bg, bg_path = "image", paths[source["image_index"]]
+    elif source["type"] == "illustration":
+        bg = "illustration"
     text, caption = _texts(segment, captions)
+    if captions and caption_override is not None:
+        caption = caption_override
     return {"duration": duration, "bg": bg, "bg_path": bg_path, "text": text, "caption": caption,
-            "voice": None, "card_title": brief.product}
+            "visual": segment.visual or segment.voiceover, "voice": None, "card_title": brief.product}
 
 
 def make_video(request: VideoRequest, workdir: Path | None = None, *, tts=None,
@@ -87,7 +98,7 @@ def _make_video(request, workdir, tts, ffmpeg_exe, progress) -> VideoResult:
     segments = plan_segments(request.text, brief)
     if not segments:
         raise RenderError("The script has nothing to turn into a video.")
-    sources = assign_sources(segments, len(images), request.overrides)
+    sources = assign_sources(segments, len(images), request.overrides, request.illustrations)
     notes = []
     say = progress or (lambda fraction, message: None)
 
@@ -113,14 +124,36 @@ def _make_video(request, workdir, tts, ffmpeg_exe, progress) -> VideoResult:
                 voices, lengths = [None] * len(segments), None
                 notes.append(f"No voiceover: {error} The video has captions only.")
     voiceover_only = all(not segment.visual.strip() for segment in segments)
+    if request.preserve_scene_timing and lengths is not None:
+        required = [
+            max(segment.duration, audio_length + 0.25)
+            for segment, audio_length in zip(segments, lengths)
+        ]
+        if sum(required) > MAX_TOTAL_SECONDS:
+            raise RenderError(
+                f"The edited storyboard and voiceover exceed {MAX_TOTAL_SECONDS} seconds. "
+                "Shorten the narration or reduce the scene durations."
+            )
     durations = final_durations(
         segments,
         lengths,
-        fit_to_audio=voiceover_only,
+        fit_to_audio=voiceover_only and not request.preserve_scene_timing,
     )
+    extended = [
+        index + 1
+        for index, (segment, duration) in enumerate(zip(segments, durations))
+        if request.preserve_scene_timing and duration > segment.duration + 0.01
+    ]
+    if extended:
+        notes.append(
+            "Voiceover extended scene(s) "
+            + ", ".join(map(str, extended))
+            + f" beyond their selected lengths (planned {sum(s.duration for s in segments):.1f}s, "
+            + f"rendered {sum(durations):.1f}s). Shorten those voiceover lines or increase their durations."
+        )
 
     # ---- 2. pictures and text cards
-    say(0.2, "Preparing pictures and cards")
+    say(0.2, "Preparing pictures and illustrations")
     paths = []
     for i, data in enumerate(images):
         paths.append(workdir / f"upload_{i}.bin")
@@ -128,7 +161,13 @@ def _make_video(request, workdir, tts, ffmpeg_exe, progress) -> VideoResult:
     items = []
     for i, (segment, source) in enumerate(zip(segments, sources)):
         item = _resolve_segment_source(
-            segment, source, brief, durations[i], paths, request.captions
+            segment,
+            source,
+            brief,
+            durations[i],
+            paths,
+            request.captions,
+            request.caption_overrides.get(i),
         )
         item["voice"] = voices[i]
         items.append(item)
