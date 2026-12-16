@@ -7,6 +7,8 @@ from uuid import uuid4
 from prompt import Brief
 from video_plan import MAX_SEGMENTS, MAX_TOTAL_SECONDS, plan_segments
 
+DEFAULT_SCENE_SECONDS = 1
+
 
 @dataclass
 class EditableScene:
@@ -19,11 +21,22 @@ class EditableScene:
     source: str = "Auto"
 
 
+def new_scene() -> EditableScene:
+    return EditableScene(
+        scene_id=uuid4().hex[:12],
+        seconds=DEFAULT_SCENE_SECONDS,
+        visual="",
+        voiceover="",
+        on_screen="",
+        caption="",
+    )
+
+
 def initial_scenes(text: str, brief: Brief) -> list[EditableScene]:
-    scenes = [
+    return [
         EditableScene(
             scene_id=uuid4().hex[:12],
-            seconds=max(1, int(round(segment.duration))),
+            seconds=DEFAULT_SCENE_SECONDS,
             visual=segment.visual,
             voiceover=segment.voiceover,
             on_screen=segment.on_screen,
@@ -31,15 +44,6 @@ def initial_scenes(text: str, brief: Brief) -> list[EditableScene]:
         )
         for segment in plan_segments(text, brief)
     ]
-    total = sum(scene.seconds for scene in scenes)
-    if total > MAX_TOTAL_SECONDS:
-        for scene in sorted(scenes, key=lambda item: item.seconds, reverse=True):
-            reduction = min(scene.seconds - 1, total - MAX_TOTAL_SECONDS)
-            scene.seconds -= reduction
-            total -= reduction
-            if total <= MAX_TOTAL_SECONDS:
-                break
-    return scenes
 
 
 def scene_edits_changed(scenes: list[EditableScene], original: list[EditableScene]) -> bool:

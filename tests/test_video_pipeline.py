@@ -9,7 +9,13 @@ import video_pipeline
 from media import info, make_picture, make_tone
 from prompt import Brief
 from video_assets import AssetError
-from video_editor import EditableScene, initial_scenes, scene_edits_changed, serialize_scenes
+from video_editor import (
+    EditableScene,
+    initial_scenes,
+    new_scene,
+    scene_edits_changed,
+    serialize_scenes,
+)
 from video_pipeline import MAX_IMAGES, VideoRequest, build_plan, make_video
 from video_render import RenderError, RenderResult
 
@@ -46,11 +52,28 @@ def test_initial_scenes_keep_script_content_and_initialize_captions():
     )
 
     assert len(scenes) == 1
-    assert scenes[0].seconds == 3
+    assert scenes[0].seconds == 1
     assert scenes[0].visual == "Bottle on a desk."
     assert scenes[0].voiceover == scenes[0].caption == "Cold water all day."
     assert scenes[0].on_screen == "24 HOURS"
     assert scenes[0].source == "Auto"
+
+
+def test_generated_scenes_default_to_one_second_and_remain_editable():
+    original = initial_scenes(SHORT, brief())
+    scenes = initial_scenes(SHORT, brief())
+
+    assert [scene.seconds for scene in scenes] == [1, 1, 1]
+
+    scenes[0].seconds = 4
+    assert scene_edits_changed(scenes, original)
+    serialized = serialize_scenes(scenes)
+    assert "0-4s\nVISUAL: Runner jogs across an open field" in serialized
+    assert "4-5s\nVISUAL: Runner jogs along a busy town street" in serialized
+
+
+def test_added_scene_defaults_to_one_second():
+    assert new_scene().seconds == 1
 
 
 def test_scene_edits_serialize_in_order_with_contiguous_timing():

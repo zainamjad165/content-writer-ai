@@ -47,7 +47,13 @@ from video_assets import AssetError
 from video_pipeline import MAX_IMAGES, VideoRequest
 from video_plan import MAX_SEGMENTS, MAX_TOTAL_SECONDS, SOURCE_CHOICES
 from video_render import RenderError
-from video_editor import EditableScene, initial_scenes, scene_edits_changed, serialize_scenes
+from video_editor import (
+    EditableScene,
+    initial_scenes,
+    new_scene,
+    scene_edits_changed,
+    serialize_scenes,
+)
 
 MAX_TONES = 4
 VIDEO_LIMIT = 5
@@ -1261,17 +1267,7 @@ def render_video_maker() -> None:
                     st.session_state[data_key] = scenes
                     st.rerun()
                 if add_scene:
-                    scenes = [
-                        *scenes,
-                        EditableScene(
-                            scene_id=uuid.uuid4().hex[:12],
-                            seconds=3,
-                            visual="",
-                            voiceover="",
-                            on_screen="",
-                            caption="",
-                        ),
-                    ]
+                    scenes = [*scenes, new_scene()]
                     st.session_state[data_key] = scenes
                     st.rerun()
 
