@@ -66,10 +66,11 @@ def test_tiny_duplicate_and_unknown_type_rows_are_handled():
     result = convert(rows)
     reasons = [r for _, r in result.skipped]
     assert "too short to learn from" in reasons and "duplicate" in reasons
-    assert [e["type"] for e in result.examples] == ["script", "script"]        # unknown label -> script
+    assert "unknown output type: Something old" in reasons
+    assert [e["type"] for e in result.examples] == ["script"]
 
 
-def test_ads_and_product_descriptions_must_use_the_labelled_format():
+def test_ads_must_use_the_labelled_format():
     ad = row(copy_type="Ad copy", format="", platform="Facebook / Instagram ad", length="Short",
              expert_rewrite="Cold all day. Tap to order the steel bottle today and get free delivery.")
     flagged = convert([ad]).flagged
@@ -78,9 +79,6 @@ def test_ads_and_product_descriptions_must_use_the_labelled_format():
                expert_rewrite="HEADLINE: Cold all day\nPRIMARY TEXT: Warm water by lunch? Not with this bottle that keeps drinks cold for 24 hours. Tap to order.\nCALL TO ACTION: Order Now",
                qualities="Keeps cold 24 hours", offer="")
     assert not any("label" in p for _, ps in convert([good]).flagged for p in ps)
-    product = row(copy_type="Product description", format="", platform="Own website", length="Short",
-                  expert_rewrite="A steel bottle that keeps drinks cold for a full day, with a lid that never leaks.")
-    assert any("TITLE" in p for _, ps in convert([product]).flagged for p in ps)
 
 
 def test_shot_lists_get_the_shot_list_checks_and_keep_their_format():
@@ -100,8 +98,15 @@ def test_strict_mode_drops_examples_the_checks_dislike_and_normal_mode_keeps_the
     assert strict.examples == [] and "failed the automatic checks" in strict.skipped[0][1]
 
 
+def test_unknown_output_types_are_skipped_instead_of_mislabeled_as_scripts():
+    result = convert([row(copy_type="Legacy output", expert_rewrite="A detailed old-format result.")])
+
+    assert result.examples == []
+    assert result.skipped[0][1] == "unknown output type: Legacy output"
+
+
 def test_merging_adds_only_new_examples():
-    old = [{"type": "script", "script": "same"}, {"type": "caption", "script": "other"}]
+    old = [{"type": "script", "script": "same"}, {"type": "ad", "script": "other"}]
     new = [{"type": "script", "script": "same"}, {"type": "script", "script": "fresh"}]
     merged = merge_examples(old, new)
     assert [e["script"] for e in merged] == ["same", "other", "fresh"]

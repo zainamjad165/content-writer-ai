@@ -82,18 +82,6 @@ EXAMPLES = {
         "script_platform": "Instagram Reels",
         "script_format": "Voiceover only",
     },
-    "Social media caption": {
-        "product": "Home bakery chocolate cake",
-        "audience": "Families ordering for birthdays",
-        "qualities": "Baked fresh the same day\nReal Belgian chocolate\nDelivered to your door",
-        "pain_points": "Last-minute birthday with no cake",
-        "offer": "10% off your first order",
-        "cta": "Message us to order",
-        "tones": ["Friendly"],
-        "language": "English",
-        "caption_length": "Medium",
-        "caption_platform": "Instagram",
-    },
     "Ad copy": {
         "product": "Online bookkeeping service for small shops",
         "audience": "Small shop owners who hate spreadsheets",
@@ -105,18 +93,6 @@ EXAMPLES = {
         "language": "English",
         "ad_length": "Short",
         "ad_platform": "Facebook / Instagram ad",
-    },
-    "Product description": {
-        "product": "Trail running shoes",
-        "audience": "Trail runners and hikers",
-        "qualities": "Grips wet rock and mud\nWeighs only 240 grams\nDries in under an hour",
-        "pain_points": "Slipping on wet trails\nHeavy shoes that tire your legs",
-        "offer": "20% off launch week",
-        "cta": "",
-        "tones": ["Friendly"],
-        "language": "English",
-        "product_length": "Standard",
-        "product_platform": "Own website",
     },
     "Full Campaign Pack": {
         "product": "Steel insulated water bottle",
@@ -147,18 +123,14 @@ EXAMPLES = {
 
 CAPTIONS = {
     "Video script": "Voiceover or full shot-by-shot plan",
-    "Social media caption": "Instagram, Facebook, TikTok or LinkedIn",
     "Ad copy": "Facebook, Instagram or Google Search",
-    "Product description": "Website, Daraz, Amazon or shop",
-    "Full Campaign Pack": "Video script, social caption and ad copy in one request",
+    "Full Campaign Pack": "Video script and ad copy in one request",
     "Carousel / Thread": "Five-slide Instagram carousel or connected X thread",
 }
 
 FORMAT_ICONS = {
     "Video script": "movie",
-    "Social media caption": "chat",
     "Ad copy": "campaign",
-    "Product description": "inventory_2",
     "Full Campaign Pack": "auto_awesome",
     "Carousel / Thread": "view_carousel",
 }
@@ -171,7 +143,7 @@ _FORM_WIDGET_KEYS = {
     "history_discord_consent", "share_consent",
 }
 _FORM_WIDGET_PREFIXES = (
-    "script_", "caption_", "ad_", "product_", "campaign_", "carousel_",
+    "script_", "ad_", "campaign_", "carousel_",
     "video_captions_", "video_src_", "video_scene_data_", "video_scene_signature_", "review_",
 )
 
@@ -299,7 +271,7 @@ def _validate_generated_drafts(
             )
 
         if brief.copy_type == "campaign" and not parse_campaign_pack(draft):
-            problem = f"Version {index + 1}: the campaign must contain all three labeled sections."
+            problem = f"Version {index + 1}: the campaign must contain both labeled sections."
             issues.append(problem)
             blocking.append(problem)
         if brief.copy_type == "carousel" and not parse_carousel_slides(draft):
@@ -393,8 +365,10 @@ def load_example(label: str) -> None:
 
 def _copy_type() -> tuple[str, object]:
     label = st.session_state.get("copy_type_label") or LABELS[0]
-    key = TYPE_BY_LABEL.get(label, "script")
-    return label, get_copy_type(key)
+    if label not in TYPE_BY_LABEL:
+        label = LABELS[0]
+        st.session_state["copy_type_label"] = label
+    return label, get_copy_type(TYPE_BY_LABEL[label])
 
 
 def _page_fetch_status() -> None:
@@ -566,10 +540,6 @@ def _brief_from_session_state(copy_type) -> Brief:
         extra=st.session_state.get("extra") or "",
         versions=_versions_setting(),
         copy_type=copy_type.key,
-        toggles={
-            key: st.session_state.get(f"{copy_type.key}_{key}", toggle.default)
-            for key, toggle in copy_type.toggles.items()
-        },
         keywords=st.session_state.get(f"{copy_type.key}_keywords", ""),
         format=st.session_state.get(f"{copy_type.key}_format", "")
         if copy_type.formats else "",
@@ -789,8 +759,6 @@ def render_step2(config: SupabaseConfig | None) -> None:
         )
     st.session_state.setdefault("tones", [TONES[0]])
     st.session_state.setdefault(f"{copy_type.key}_length", copy_type.default_length)
-    for toggle_key, toggle in copy_type.toggles.items():
-        st.session_state.setdefault(f"{copy_type.key}_{toggle_key}", toggle.default)
     with st.container(border=True, key="optional-details-card"):
         st.subheader("Optional Details", icon=":material/tune:")
         with st.form("optional_details"):
@@ -833,8 +801,6 @@ def render_step2(config: SupabaseConfig | None) -> None:
                     key=f"{copy_type.key}_shots",
                     placeholder=PH["shots"],
                 )
-            for toggle_key, toggle in copy_type.toggles.items():
-                st.checkbox(toggle.label, key=f"{copy_type.key}_{toggle_key}")
             if copy_type.keywords_label:
                 st.text_input(
                     copy_type.keywords_label,
@@ -938,7 +904,7 @@ def render_script_output(config: SupabaseConfig | None) -> None:
                         platform = item.get("brief", brief).platform or "Preview"
                         st.caption(f"{platform} · Version {index + 1}{note}")
                         if item.get("assets"):
-                            for asset_label in ("Video Script", "Social Caption", "Ad Copy"):
+                            for asset_label in ("Video Script", "Ad Copy"):
                                 st.markdown(f"**{asset_label}**")
                                 text = item["assets"][asset_label]
                                 expanded_key = f"preview_expanded_campaign_{index}_{asset_label}"
@@ -994,7 +960,7 @@ def render_script_output(config: SupabaseConfig | None) -> None:
                 for index, item in enumerate(items):
                     if item.get("assets"):
                         st.markdown(f"**Campaign pack {index + 1}**")
-                        for asset_label in ("Video Script", "Social Caption", "Ad Copy"):
+                        for asset_label in ("Video Script", "Ad Copy"):
                             st.markdown(f"**{asset_label}**")
                             st.code(item["assets"][asset_label], language=None, wrap_lines=True)
                             if asset_label == "Video Script" and parse_shot_list(item["assets"][asset_label]):

@@ -6,7 +6,7 @@ import io
 import re
 from datetime import datetime
 
-from prompt import Brief, get_copy_type, resolve_format
+from prompt import Brief, COPY_TYPES, resolve_format
 
 SEGMENT_HEAD_RE = re.compile(r"^\s*(\d+\s*[-\u2013\u2014]\s*\d+\s*s)\b\s*$", re.IGNORECASE)
 FIELD_RE = re.compile(r"^\s*(VISUAL|VOICEOVER|ON-SCREEN TEXT)\s*:\s*(.*)$", re.IGNORECASE)
@@ -35,9 +35,9 @@ def parse_shot_list(text: str) -> list:
 
 
 def summary_lines(brief: Brief) -> list:
-    ct = get_copy_type(brief.copy_type)
-    lines = [f"Type: {ct.label}"]
-    fmt = resolve_format(ct, brief)
+    ct = COPY_TYPES.get(brief.copy_type)
+    lines = [f"Type: {ct.label if ct else 'Archived output'}"]
+    fmt = resolve_format(ct, brief) if ct else ""
     if fmt:
         lines.append(f"Format: {fmt}")
     lines += [f"Product: {brief.product}", f"Audience: {brief.audience}", f"Tone: {brief.tone}",
@@ -124,9 +124,10 @@ def history_csv(history: list) -> bytes:
     writer.writeheader()
     for entry in history:
         b: Brief = entry["brief"]
-        ct = get_copy_type(b.copy_type)
+        ct = COPY_TYPES.get(b.copy_type)
         writer.writerow({
-            "time": entry["time"], "type": ct.label, "format": resolve_format(ct, b), "tone": b.tone,
+            "time": entry["time"], "type": ct.label if ct else "Archived output",
+            "format": resolve_format(ct, b) if ct else "", "tone": b.tone,
             "language": b.language, "length": b.length, "platform": b.platform, "product": b.product,
             "audience": b.audience, "note": entry.get("note", ""),
             "target_market": getattr(b, "target_market", "Global / Neutral English"),

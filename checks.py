@@ -32,7 +32,6 @@ WORD_RE = re.compile(r"[a-z]{3,}")
 TOLERANCE = 0.15            # word counts may be 15% outside the target range
 MAX_HOOK_WORDS = 14         # rules say 12; allow a little slack
 FACEBOOK_HEADLINE_LIMIT = 40
-PRODUCT_TITLE_LIMIT = 70
 
 EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
@@ -118,10 +117,6 @@ def _body(text: str, copy_type: str, platform: str) -> str:
         m = re.search(r"PRIMARY TEXT\s*:\s*(.+?)(?:^\s*CALL TO ACTION\s*:|\Z)", text,
                       re.IGNORECASE | re.DOTALL | re.MULTILINE)
         return m.group(1).strip() if m else text
-    if copy_type == "product":
-        m = re.search(r"DESCRIPTION\s*:\s*(.+)", text, re.IGNORECASE | re.DOTALL)
-        body = m.group(1) if m else text
-        return "\n".join(l for l in body.splitlines() if not l.strip().startswith("- ")).strip()
     return text
 
 
@@ -246,8 +241,6 @@ def _opening(text: str, brief: Brief, platform: str) -> str:
     ct = get_copy_type(brief.copy_type)
     if ct.key == "script":
         return (_shot_lines(text, "VOICEOVER") or [""])[0] if is_shot_list(brief) else text
-    if ct.key == "caption":
-        return text
     if ct.key == "ad" and platform != "Google search ad":
         return _line_value(text, "PRIMARY TEXT")
     return ""
@@ -288,7 +281,7 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
     given = _numeric(_input_text(brief))
     campaign_assets = parse_campaign_pack(text) if ct.key == "campaign" else {}
     if ct.key == "campaign" and not campaign_assets:
-        out.append("It must contain a Video Script, Social Caption and Ad Copy section.")
+        out.append("It must contain a Video Script and Ad Copy section.")
 
     # --- structure -------------------------------------------------------
     shot = is_shot_list(brief)
@@ -335,10 +328,6 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
                 out.append(f"It has {n} words, but the target is {lo}-{hi}.")
 
     if ct.key == "campaign" and campaign_assets:
-        caption = re.sub(r"(?im)^\s*(?:HOOK|BODY|CTA)\s*:\s*", "", campaign_assets["Social Caption"])
-        caption_words = _words(caption)
-        if not 40 <= caption_words <= 70:
-            out.append(f"The social caption has {caption_words} words; its target is 40-70.")
         ad = campaign_assets["Ad Copy"]
         ad_words = _words(_body(ad, "ad", platform))
         if not 20 <= ad_words <= 30:
@@ -351,7 +340,7 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
             out.append("The ad call to action must contain 2-4 words.")
 
     # --- every key quality should appear (the expert's main feedback) -------
-    skip_coverage = is_google or (ct.key == "caption" and brief.length == "Short")
+    skip_coverage = is_google
     if not skip_coverage:
         missing = missing_qualities(text, brief)
         if missing:
@@ -363,30 +352,6 @@ def run_checks(text: str, brief: Brief, relax: str = "") -> list:
         headline = _line_value(text, "HEADLINE")
         if len(headline) > FACEBOOK_HEADLINE_LIMIT:
             out.append(f"The headline is {len(headline)} characters (limit {FACEBOOK_HEADLINE_LIMIT}).")
-    if ct.key == "product":
-        title = _line_value(text, "TITLE")
-        if len(title) > PRODUCT_TITLE_LIMIT:
-            out.append(f"The title is {len(title)} characters (limit {PRODUCT_TITLE_LIMIT}).")
-
-    # --- toggles the buyer chose ----------------------------------------
-    def on(key: str) -> bool:
-        return brief.toggles.get(key, ct.toggles[key].default)
-
-    if ct.key == "caption":
-        has_tags = "#" in text
-        if on("hashtags") and not has_tags:
-            out.append("Hashtags were requested but none were added.")
-        if not on("hashtags") and has_tags:
-            out.append("Hashtags were switched off but the text contains some.")
-        if not on("emojis") and EMOJI_RE.search(text):
-            out.append("Emojis were switched off but the text contains some.")
-    if ct.key == "product":
-        has_bullets = any(l.strip().startswith("- ") for l in text.splitlines())
-        if on("bullets") and not has_bullets:
-            out.append("Bullet highlights were requested but none were added.")
-        if not on("bullets") and has_bullets:
-            out.append("Bullet highlights were switched off but the text contains some.")
-
     # --- honesty: the brief is the only source of facts -------------------
     # Labels ("HEADLINE 1:", "0-3s") are not facts, and neither are camera directions.
     unlabeled_text = copy_text(text, brief)

@@ -20,8 +20,8 @@ Every `.json` file in this folder is read by the app. Each file is a list of exa
 ]
 ```
 
-- `type` is one of: `script`, `caption`, `ad`, `product`. If left out, it counts as `script`.
-- For `ad` and `product`, write the output in the labeled format the app produces
+- `type` is one of: `script`, `ad`, `carousel`, or `campaign`. If left out, it counts as `script`.
+- For `ad` and `campaign`, write the output in the labeled format the app produces
   (e.g. `HEADLINE:` / `PRIMARY TEXT:` / `CALL TO ACTION:`). See the starter files.
 - The AI studies up to 3 examples of the same type per request, preferring the same language.
 - Only add copy you wrote or have permission to use. Keep client confidential details out of public repos.

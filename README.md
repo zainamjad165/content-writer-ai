@@ -1,16 +1,15 @@
 # Content Writer AI
 
-Turn your product details into ready-to-use scripts, ads, captions, product descriptions and
-short vertical videos. One Gemini request receives your brief, the app's writing rules and
+Turn your product details into ready-to-use video scripts, ads, campaign packs, carousel/thread
+copy and short vertical videos. One Gemini request receives your brief, the app's writing rules and
 relevant examples, along with explicit length, claim, benefit and formatting constraints.
 
 ## What it writes
 
 - Video scripts for Reels, TikTok, Shorts and Facebook ads (15 / 30 / 60s, voiceover-only
   or full timestamped shot list)
-- Social captions for Instagram, Facebook, TikTok, LinkedIn
 - Facebook / Instagram and Google Search ad copy with character-limit checks
-- Product descriptions for websites, Daraz, Amazon and social shops
+- Coordinated video script and ad copy campaign packs
 - Five-slide Instagram carousels and connected X / Twitter threads
 - Short vertical MP4 videos from any approved script, with a free English voiceover
   (pick the voice and speed, and preview it before you build), optional uploaded

@@ -56,14 +56,12 @@ def test_campaign_checks_measure_each_labeled_asset_separately():
         format=example["format"],
     )
     assert run_checks(example["script"], campaign_brief) == []
-    incomplete_caption = example["script"].replace(
-        "HOOK: Warm water by lunch again?\n"
-        "BODY: Keep your drink cold for 24 hours with a steel bottle that fits a standard cup holder. "
-        "The leak-proof lid helps protect the things in your bag. Take it along on your commute.\n"
-        "CTA: Tap the link and order today.",
-        "HOOK: Hello.\nBODY: Too short.\nCTA: Now",
+    incomplete_ad = example["script"].replace(
+        "PRIMARY TEXT: Keep drinks cold for 24 hours. The leak-proof lid helps keep your bag dry, "
+        "and the bottle fits a standard cup holder. Free delivery this week.",
+        "PRIMARY TEXT: Too short.",
     )
-    assert has(run_checks(incomplete_caption, campaign_brief), "social caption has")
+    assert has(run_checks(incomplete_ad, campaign_brief), "ad primary text has")
 
 
 def test_script_hook_must_be_a_question():
@@ -123,13 +121,6 @@ def test_avoid_words():
     assert not has(run_checks(GOOD_SCRIPT, brief(avoid="cheap")), "avoid")
 
 
-def test_caption_toggles():
-    cap = dict(copy_type="caption", length="Short", platform="Instagram", offer="")
-    assert has(run_checks("Cool bottle 😎", brief(toggles={"hashtags": True}, **cap)), "none were added")
-    assert has(run_checks("Cool bottle #bottle", brief(toggles={"hashtags": False}, **cap)), "switched off")
-    assert has(run_checks("Cool bottle 😎", brief(toggles={"hashtags": False, "emojis": False}, **cap)), "Emojis")
-
-
 def test_facebook_headline_and_google_limits():
     fb = brief(copy_type="ad", length="Short", platform="Facebook / Instagram ad", offer="")
     text = "HEADLINE: " + "x" * 41 + "\nPRIMARY TEXT: " + "word " * 24 + "\nCALL TO ACTION: Shop Now"
@@ -138,16 +129,6 @@ def test_facebook_headline_and_google_limits():
     assert has(run_checks("HEADLINE 1: " + "x" * 31, g), "31 characters")
     # the 1 in "HEADLINE 1" is a label, not a made-up number
     assert not has(run_checks("HEADLINE 1: Fresh cakes\nHEADLINE 2: Baked daily", g), "numbers")
-
-
-def test_product_title_and_bullets():
-    pr = brief(copy_type="product", length="Short", platform="Own website", offer="",
-               toggles={"bullets": True})
-    text = "TITLE: " + "x" * 71 + "\nDESCRIPTION: " + "word " * 48
-    problems = run_checks(text, pr)
-    assert has(problems, "title is 71") and has(problems, "none were added")
-    with_bullets = "TITLE: Bottle\nDESCRIPTION: " + "word " * 48 + "\n- cold\n- sealed"
-    assert not has(run_checks(with_bullets, pr), "Bullet")  # bullets excluded from the word count
 
 
 def test_spelled_out_numbers_are_understood():
@@ -222,9 +203,7 @@ def test_numeric_qualities_are_still_required():
     assert missing_qualities("The bottle stays closed, no leaks", b) == ["24 hours cold"]
 
 
-def test_short_captions_and_google_ads_skip_the_coverage_check():
-    cap = brief(copy_type="caption", length="Short", platform="Instagram", offer="", **{})
-    assert not has(run_checks("Cool bottle", cap), "key qualities")
+def test_google_ads_skip_the_coverage_check():
     g = brief(copy_type="ad", platform="Google search ad", offer="")
     assert not has(run_checks("HEADLINE 1: Cold bottle", g), "key qualities")
 
@@ -400,7 +379,6 @@ def test_unsupported_personal_product_experiences_are_flagged():
 
     campaign = (
         "===VIDEO SCRIPT===\nMine failed twice before I switched to this bottle.\n\n"
-        "===SOCIAL CAPTION===\nHOOK: A clear hook.\nBODY: Product details.\nCTA: Learn more.\n\n"
         "===AD COPY===\nHEADLINE: A clear headline\nPRIMARY TEXT: Product details.\n"
         "CALL TO ACTION: Shop Now"
     )

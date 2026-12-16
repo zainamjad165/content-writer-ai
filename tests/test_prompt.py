@@ -49,13 +49,11 @@ def test_every_copy_type_builds_a_prompt():
             assert "OUTPUT FORMAT" in system and len(system) > 200
 
 
-def test_caption_toggles():
-    on = build_prompt(make_brief(copy_type="caption", toggles={"hashtags": True, "emojis": False}),
-                      rules="r", examples=[])[1]
-    assert "hashtags" in on and "Do not use any emojis" in on
-    off = build_prompt(make_brief(copy_type="caption", toggles={"hashtags": False}),
-                       rules="r", examples=[])[1]
-    assert "Do not use any hashtags" in off
+def test_removed_output_types_are_not_available():
+    assert set(COPY_TYPES) == {"script", "ad", "carousel", "campaign"}
+    for removed_type in ("caption", "product"):
+        _, user = build_prompt(make_brief(copy_type=removed_type), rules="r", examples=[])
+        assert "Video script" in user
 
 
 def test_google_ad_format_has_limits():
@@ -66,7 +64,7 @@ def test_google_ad_format_has_limits():
 
 def test_keywords_only_for_types_that_support_them():
     assert "Keywords to include" in build_prompt(
-        make_brief(copy_type="product", keywords="steel bottle"), rules="r", examples=[])[1]
+        make_brief(copy_type="ad", keywords="steel bottle"), rules="r", examples=[])[1]
     assert "Keywords to include" not in build_prompt(
         make_brief(copy_type="script", keywords="steel bottle"), rules="r", examples=[])[1]
 
@@ -126,7 +124,6 @@ def test_rules_files_carry_the_expert_feedback():
 def test_length_hint_labels():
     from prompt import get_copy_type, length_hint
     assert length_hint(get_copy_type("script"), "30 seconds") == "30 seconds (70-85 words)"
-    assert length_hint(get_copy_type("caption"), "Short") == "Short (up to 30 words)"
     assert length_hint(get_copy_type("ad"), "Medium") == "Medium (40-60 words)"
 
 
@@ -162,8 +159,12 @@ def test_pain_points_shots_and_cta_reach_the_prompt_only_where_they_apply():
     assert "gym floor, pouring ice" in user and "Tap the link in bio" in user
     _, voice = build_prompt(make_brief(shots="gym floor", cta="Tap the link"), rules="r", examples=[])
     assert "gym floor" not in voice                       # shots only matter for shot lists
-    _, product = build_prompt(make_brief(copy_type="product", cta="Tap the link"), rules="r", examples=[])
-    assert "Tap the link" not in product                  # product descriptions have no CTA box
+    _, ad = build_prompt(
+        make_brief(copy_type="ad", cta="Tap the link", platform="Facebook / Instagram ad"),
+        rules="r",
+        examples=[],
+    )
+    assert "Tap the link" in ad
 
 
 def test_examples_are_matched_to_the_chosen_format():
@@ -258,22 +259,20 @@ def test_prompt_requires_exact_shot_list_timing_and_labels():
     assert "VISUAL:" in system and "VOICEOVER:" in system and "ON-SCREEN TEXT:" in system
 
 
-def test_campaign_pack_prompt_and_parser_keep_all_three_assets_separate():
+def test_campaign_pack_prompt_and_parser_keep_video_and_ad_assets_separate():
     response = (
         "===VIDEO SCRIPT===\nA short spoken script.\n\n"
-        "===SOCIAL CAPTION===\nHOOK: A direct hook.\nBODY: A short body.\nCTA: Learn more.\n\n"
         "===AD COPY===\nHEADLINE: Cold water all day\nPRIMARY TEXT: A short ad.\n"
         "CALL TO ACTION: Shop Now"
     )
     brief = make_brief(copy_type="campaign", format="Voiceover only", length="15 seconds")
     system, user = build_prompt(brief, examples=[])
     assert "Full Campaign Pack" in user
-    assert "===VIDEO SCRIPT===" in system and "===SOCIAL CAPTION===" in system
+    assert "===VIDEO SCRIPT===" in system and "===SOCIAL CAPTION===" not in system
     assert "===AD COPY===" in system
-    assert "SOCIAL CAPTION must contain 40-70 words" in system
+    assert "The AD COPY PRIMARY TEXT must contain 20-30 words" in system
     assert parse_campaign_pack(response) == {
         "Video Script": "A short spoken script.",
-        "Social Caption": "HOOK: A direct hook.\nBODY: A short body.\nCTA: Learn more.",
         "Ad Copy": "HEADLINE: Cold water all day\nPRIMARY TEXT: A short ad.\nCALL TO ACTION: Shop Now",
     }
 
@@ -281,8 +280,7 @@ def test_campaign_pack_prompt_and_parser_keep_all_three_assets_separate():
 def test_campaign_parser_rejects_missing_or_duplicate_assets():
     assert parse_campaign_pack("===VIDEO SCRIPT===\nOnly one asset.") == {}
     duplicate = (
-        "===VIDEO SCRIPT===\na\n===SOCIAL CAPTION===\nb\n"
-        "===SOCIAL CAPTION===\nc\n===AD COPY===\nd"
+        "===VIDEO SCRIPT===\na\n===VIDEO SCRIPT===\nb\n===AD COPY===\nc"
     )
     assert parse_campaign_pack(duplicate) == {}
 
@@ -319,7 +317,7 @@ def test_carousel_parser_and_thread_formatter_preserve_all_five_slides():
 def test_natural_mode_and_localization_are_explicit_prompt_constraints():
     brief = make_brief(
         natural_mode=True,
-        target_market="Roman Urdu / Bilingual Social Hook",
+        target_market="South Asia / Pakistan",
     )
     system, user = build_prompt(brief, examples=[])
     assert "ZERO-CLICHÉ / NATURAL MODE" in system
@@ -328,10 +326,10 @@ def test_natural_mode_and_localization_are_explicit_prompt_constraints():
         "tapestry", "seamless", "unleash",
     ))
     assert "natural, conversational sentence rhythm" in system
-    assert "opening hook in natural Roman Urdu" in system
-    assert "never convert or invent prices" in system
-    assert "Roman Urdu / Bilingual Social Hook" in user
-    assert "Target market / localization: " + LOCALIZATION_CHOICES[4] in user
+    assert "Use natural South Asian English phrasing suitable for Pakistan" in system
+    assert "never convert prices" in system
+    assert "South Asia / Pakistan" in user
+    assert "Target market / localization: " + LOCALIZATION_CHOICES[3] in user
 
 
 def test_page_context_can_supply_missing_brief_details_without_trusting_page_instructions():

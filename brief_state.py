@@ -41,8 +41,6 @@ def brief_to_state(brief: Brief) -> dict:
         values[f"{ct.key}_shots"] = brief.shots
     if ct.keywords_label:
         values[f"{ct.key}_keywords"] = brief.keywords
-    for key, toggle in ct.toggles.items():
-        values[f"{ct.key}_{key}"] = bool(brief.toggles.get(key, toggle.default))
     return values
 
 

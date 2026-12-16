@@ -11,7 +11,7 @@ from pathlib import Path
 
 import requests
 
-from prompt import Brief, get_copy_type, resolve_format
+from prompt import Brief, COPY_TYPES, get_copy_type, resolve_format
 
 FEEDBACK_COLUMNS = [
     "time", "copy_type", "format", "platform", "product", "audience", "qualities", "offer",
@@ -165,8 +165,6 @@ def brief_lines(brief: Brief) -> list:
               f"{'on' if getattr(brief, 'natural_mode', False) else 'off'}"]
     if ct.formats:
         lines.append(f"Shots they can film: {val(brief.shots)}")
-    for key, toggle in ct.toggles.items():
-        lines.append(f"{toggle.label}: {'yes' if brief.toggles.get(key, toggle.default) else 'no'}")
     if ct.keywords_label:
         lines.append(f"Keywords: {val(brief.keywords)}")
     lines += [f"Words or claims to avoid: {val(brief.avoid)}", f"Extra details: {val(brief.extra)}"]
@@ -191,11 +189,12 @@ def history_messages(sid: str, history: list) -> list:
     messages = []
     for index, entry in enumerate(history, start=1):
         brief = entry["brief"]
-        ct = get_copy_type(brief.copy_type)
+        ct = COPY_TYPES.get(brief.copy_type)
+        format_label = resolve_format(ct, brief) if ct else ""
         details = [
             f"Time: {entry['time']}",
-            f"Type: {ct.label}",
-            f"Format: {resolve_format(ct, brief) or '-'}",
+            f"Type: {ct.label if ct else 'Archived output'}",
+            f"Format: {format_label or '-'}",
             f"Tone: {brief.tone}",
             f"Language: {brief.language}",
             f"Length: {brief.length}",

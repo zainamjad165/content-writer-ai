@@ -99,7 +99,7 @@ def test_word_export_is_skipped_when_python_docx_is_missing(monkeypatch):
     assert to_docx(items(), shot_brief()) is None
 
 
-def test_campaign_pack_history_csv_keeps_all_assets_and_prompt_preferences():
+def test_campaign_pack_history_csv_keeps_both_assets_and_prompt_preferences():
     campaign = shot_brief(
         copy_type="campaign",
         format="Voiceover only",
@@ -108,7 +108,6 @@ def test_campaign_pack_history_csv_keeps_all_assets_and_prompt_preferences():
     )
     pack = (
         "===VIDEO SCRIPT===\nVideo copy\n\n"
-        "===SOCIAL CAPTION===\nCaption copy\n\n"
         "===AD COPY===\nAd copy"
     )
     history = [{"time": "now", "brief": campaign, "note": "", "text": pack}]
@@ -116,6 +115,16 @@ def test_campaign_pack_history_csv_keeps_all_assets_and_prompt_preferences():
     assert rows[0]["type"] == "Full Campaign Pack"
     assert rows[0]["target_market"] == "UK" and rows[0]["natural_mode"] == "yes"
     assert rows[0]["text"] == pack
+
+
+def test_removed_legacy_outputs_remain_archived_in_history_exports():
+    legacy = shot_brief(copy_type="product", format="")
+    history = [{"time": "now", "brief": legacy, "note": "", "text": "old product copy"}]
+    rows = list(csv.DictReader(io.StringIO(history_csv(history).decode("utf-8-sig"))))
+
+    assert "Type: Archived output" in summary_lines(legacy)
+    assert rows[0]["type"] == "Archived output"
+    assert rows[0]["format"] == "" and rows[0]["text"] == "old product copy"
 
 
 def test_pre_localization_history_briefs_remain_usable_everywhere():

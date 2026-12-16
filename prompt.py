@@ -19,7 +19,6 @@ LOCALIZATION_CHOICES = [
     "US",
     "UK",
     "South Asia / Pakistan",
-    "Roman Urdu / Bilingual Social Hook",
 ]
 
 LOCALIZATION_GUIDANCE = {
@@ -37,11 +36,6 @@ LOCALIZATION_GUIDANCE = {
     "South Asia / Pakistan": (
         "Use natural South Asian English phrasing suitable for Pakistan, without stereotypes "
         "or unsupported cultural assumptions. Use PKR only when explicitly stated; never convert prices."
-    ),
-    "Roman Urdu / Bilingual Social Hook": (
-        "Write the Social Caption's opening hook in natural Roman Urdu or a brief Roman Urdu/English "
-        "mix. Keep the remaining assets in clear English with only natural local phrasing. Preserve "
-        "any stated currency exactly; never convert or invent prices."
     ),
 }
 
@@ -74,23 +68,14 @@ _SHOT_FORMAT = (
 
 
 @dataclass(frozen=True)
-class Toggle:
-    label: str
-    default: bool
-    when_on: str
-    when_off: str = ""
-
-
-@dataclass(frozen=True)
 class CopyType:
     key: str
     label: str            # shown in the type picker
-    noun: str             # "script", "caption"... used in button text and headings
+    noun: str             # used in button text and headings
     lengths: dict         # length label -> instruction given to the model
     default_length: str
     platforms: list
     output_format: dict   # platform -> exact output format; "*" is the fallback
-    toggles: dict = field(default_factory=dict)
     keywords_label: str = ""   # if set, the form shows a keywords box with this label
     length_label: str = "Length"
     word_ranges: dict = field(default_factory=dict)  # length label -> (min, max) words
@@ -116,13 +101,9 @@ _FB_AD_FORMAT = (
 
 def _campaign_output_format(video_instructions: str) -> str:
     return (
-        "Return exactly these three sections in this order. Keep each === marker on its own line.\n"
+        "Return exactly these two sections in this order. Keep each === marker on its own line.\n"
         "===VIDEO SCRIPT===\n"
         f"{video_instructions}\n\n"
-        "===SOCIAL CAPTION===\n"
-        "HOOK: (opening hook)\n"
-        "BODY: (caption body)\n"
-        "CTA: (call to action)\n\n"
         "===AD COPY===\n"
         "HEADLINE: (maximum 40 characters)\n"
         "PRIMARY TEXT: (ad body)\n"
@@ -161,37 +142,6 @@ COPY_TYPES: dict = {
         },
         supports_cta=True,
     ),
-    "caption": CopyType(
-        key="caption",
-        label="Social media caption",
-        noun="caption",
-        lengths={
-            "Short": "1-30 words",
-            "Medium": "40-70 words",
-            "Long": "90-150 words",
-        },
-        default_length="Medium",
-        platforms=["Instagram", "Facebook", "TikTok", "LinkedIn"],
-        output_format={"*": (
-            "The finished caption, ready to paste. The first line must work as a hook, "
-            "because only the first line shows before 'see more'."
-        )},
-        toggles={
-            "hashtags": Toggle("Add hashtags", True,
-                               "End with 5-8 relevant hashtags on a separate last line.",
-                               "Do not use any hashtags."),
-            "emojis": Toggle("Use emojis", True,
-                             "Use emojis sparingly (2-4 total), only where they add meaning.",
-                             "Do not use any emojis."),
-        },
-        word_ranges={"Short": (1, 30), "Medium": (40, 70), "Long": (90, 150)},
-        angles={"*": (
-            "A short personal story or confession that leads to the product.",
-            "A direct question to the reader about their situation.",
-            "A bold one-line statement, then the proof.",
-        )},
-        supports_cta=True,
-    ),
     "ad": CopyType(
         key="ad",
         label="Ad copy",
@@ -224,35 +174,6 @@ COPY_TYPES: dict = {
             "Proof first: start with the strongest fact from the brief.",
         )},
         supports_cta=True,
-    ),
-    "product": CopyType(
-        key="product",
-        label="Product description",
-        noun="product description",
-        lengths={
-            "Short": "40-60 words",
-            "Standard": "80-120 words",
-            "Long": "150-200 words",
-        },
-        default_length="Standard",
-        platforms=["Own website", "Daraz", "Amazon", "Instagram / Facebook shop"],
-        output_format={"*": (
-            "Use exactly these labeled parts for each version:\n"
-            "TITLE: (a clear product title, max 70 characters)\n"
-            "DESCRIPTION: (the description at the requested length)"
-        )},
-        toggles={
-            "bullets": Toggle("Add bullet highlights", False,
-                              "After the description, add 3-5 short highlight lines, each starting with '- '.",
-                              "Write flowing text with no bullet points."),
-        },
-        keywords_label="Keywords to include naturally (optional)",
-        word_ranges={"Short": (40, 60), "Standard": (80, 120), "Long": (150, 200)},
-        angles={"*": (
-            "Benefit-led: open with the main benefit.",
-            "Use-case-led: open with a short moment of everyday use.",
-            "Plain-language specs: open with the most important fact, explained simply.",
-        )},
     ),
     "carousel": CopyType(
         key="carousel",
@@ -302,9 +223,9 @@ COPY_TYPES: dict = {
             SHOT_BY_SHOT: _campaign_output_format(_SHOT_FORMAT),
         },
         angles={"*": (
-            "Lead with a concrete customer moment, then carry the same central promise across all assets.",
-            "Lead with the clearest supported product benefit and vary how each channel expresses it.",
-            "Lead with the customer's problem, then coordinate the video, caption and ad around its solution.",
+            "Lead with a concrete customer moment, then carry the same central promise across both assets.",
+            "Lead with the clearest supported product benefit and adapt it for the video and ad.",
+            "Lead with the customer's problem, then coordinate the video script and ad around its solution.",
         )},
         supports_cta=True,
         word_ranges={"15 seconds": (35, 45), "30 seconds": (70, 85), "60 seconds": (140, 170)},
@@ -326,7 +247,6 @@ class Brief:
     extra: str = ""
     versions: int = 3
     copy_type: str = "script"
-    toggles: dict = field(default_factory=dict)
     keywords: str = ""
     format: str = ""                                   # e.g. "Shot-by-shot (timestamps)"
     pain_points: list = field(default_factory=list)    # problems the product solves
@@ -514,11 +434,6 @@ def _brief_lines(brief: Brief, ct: CopyType, platform: str, length_text: str,
         lines.append(f"Shots the buyer can film (use only these kinds of visuals): {brief.shots.strip()}")
     if brief.cta.strip() and ct.supports_cta:
         lines.append(f"Call to action to end with (keep its meaning and any offer in it): {brief.cta.strip()}")
-    for key, toggle in ct.toggles.items():
-        on = brief.toggles.get(key, toggle.default)
-        instruction = toggle.when_on if on else toggle.when_off
-        if instruction:
-            lines.append(instruction)
     if brief.keywords.strip() and ct.keywords_label:
         lines.append(f"Keywords to include naturally: {brief.keywords.strip()}")
     if brief.avoid.strip():
@@ -573,10 +488,8 @@ def _validation_constraints(brief: Brief, ct: CopyType, platform: str, fmt: str,
             measured = "VIDEO SCRIPT spoken text"
         elif ct.key == "ad":
             measured = "PRIMARY TEXT body"
-        elif ct.key == "product":
-            measured = "DESCRIPTION body, excluding the title and bullet highlights"
         else:
-            measured = "caption, excluding hashtag tokens"
+            measured = "PRIMARY TEXT body"
         lines.append(
             f"The {measured} must contain between {lo} and {hi} words inclusive. "
             "Count carefully; this is a hard range, not an estimate."
@@ -596,11 +509,8 @@ def _validation_constraints(brief: Brief, ct: CopyType, platform: str, fmt: str,
             lines.append(
                 "If the provided call to action exceeds 4 words, condense it to 2-4 words while preserving its intent."
             )
-    if ct.key == "product":
-        lines.append("The TITLE value must be at most 70 characters, including spaces and punctuation.")
     if ct.key == "campaign":
         lines += [
-            "The SOCIAL CAPTION must contain 40-70 words, including its hook, body and CTA but excluding labels.",
             "The AD COPY PRIMARY TEXT must contain 20-30 words.",
             "The AD COPY HEADLINE must be at most 40 characters, including spaces and punctuation.",
             "The AD COPY CALL TO ACTION must be 2-4 words.",
@@ -715,13 +625,12 @@ def build_prompt(brief: Brief, rules: str | None = None, examples: list | None =
 
 
 def parse_campaign_pack(text: str) -> dict[str, str]:
-    """Split the three labeled assets in a generated Full Campaign Pack."""
+    """Split the video script and ad copy in a generated Full Campaign Pack."""
     labels = {
         "VIDEO SCRIPT": "Video Script",
-        "SOCIAL CAPTION": "Social Caption",
         "AD COPY": "Ad Copy",
     }
-    marker = re.compile(r"^\s*===(VIDEO SCRIPT|SOCIAL CAPTION|AD COPY)===\s*$",
+    marker = re.compile(r"^\s*===(VIDEO SCRIPT|AD COPY)===\s*$",
                         re.IGNORECASE | re.MULTILINE)
     matches = list(marker.finditer(text))
     if len(matches) != len(labels):
@@ -740,7 +649,7 @@ def parse_campaign_pack(text: str) -> dict[str, str]:
         if not value:
             return {}
         assets[labels[key]] = value
-    if list(assets) != ["Video Script", "Social Caption", "Ad Copy"]:
+    if list(assets) != ["Video Script", "Ad Copy"]:
         return {}
     return assets
 
@@ -749,7 +658,6 @@ def campaign_pack_text(assets: dict[str, str]) -> str:
     """Return a stable labeled representation for session history and exports."""
     return (
         f"===VIDEO SCRIPT===\n{assets['Video Script'].strip()}\n\n"
-        f"===SOCIAL CAPTION===\n{assets['Social Caption'].strip()}\n\n"
         f"===AD COPY===\n{assets['Ad Copy'].strip()}"
     )
 

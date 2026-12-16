@@ -104,7 +104,7 @@ def a_brief(**kw):
 def test_history_messages_separate_results_and_include_the_export_fields():
     history = [
         {"time": "2026-12-12T05:20:18", "brief": a_brief(), "note": "", "text": "First copy"},
-        {"time": "2026-12-12T05:20:27", "brief": a_brief(copy_type="product", format=""),
+        {"time": "2026-12-12T05:20:27", "brief": a_brief(copy_type="ad", format=""),
          "note": "Second version", "text": "Second copy"},
     ]
     messages = history_messages("abc123", history)
@@ -113,6 +113,15 @@ def test_history_messages_separate_results_and_include_the_export_fields():
     assert "Product: Cotton kurta" in messages[0] and "Audience: Young men" in messages[0]
     assert "Note: Second version" in messages[1] and "Second copy" in messages[1]
     assert "COPY:" in messages[0] and "First copy" in messages[0]
+
+
+def test_removed_legacy_outputs_are_labeled_archived_in_history_messages():
+    messages = history_messages("abc123", [{
+        "time": "now", "brief": a_brief(copy_type="caption"), "note": "", "text": "old caption",
+    }])
+
+    assert "Type: Archived output" in messages[0]
+    assert "old caption" in messages[0]
 
 
 def test_long_history_result_is_split_under_discord_limit():
@@ -143,14 +152,11 @@ def test_user_text_cannot_break_the_block_or_ping_everyone():
     assert "@everyone" not in msgs[0] and msgs[0].count("```") == 2
 
 
-def test_brief_lines_only_show_fields_that_exist_for_the_type_and_mark_empty_ones():
-    caption = "\n".join(brief_lines(a_brief(copy_type="caption", format="", shots="", cta="", pain_points=[],
-                                             offer="", toggles={"hashtags": False})))
-    assert "Add hashtags: no" in caption and "Use emojis: yes" in caption
-    assert "Shots they can film" not in caption and "Format:" not in caption
-    assert "Offer: -" in caption and "Problems it solves:\n  -" in caption
-    product = "\n".join(brief_lines(a_brief(copy_type="product", format="", keywords="kurta")))
-    assert "Keywords: kurta" in product and "Call to action" not in product
+def test_brief_lines_include_supported_ad_fields():
+    ad = "\n".join(brief_lines(
+        a_brief(copy_type="ad", format="", keywords="kurta", platform="Facebook / Instagram ad")
+    ))
+    assert "Keywords: kurta" in ad and "Call to action: Order today" in ad
 
 
 def test_brief_lines_include_localization_and_natural_mode_settings():
@@ -162,10 +168,9 @@ def test_brief_lines_include_localization_and_natural_mode_settings():
     assert "Zero-Cliché / Natural Mode: on" in lines
 
 
-def test_campaign_history_export_keeps_all_assets_in_one_labeled_result():
+def test_campaign_history_export_keeps_both_assets_in_one_labeled_result():
     pack = (
         "===VIDEO SCRIPT===\nVideo\n\n"
-        "===SOCIAL CAPTION===\nCaption\n\n"
         "===AD COPY===\nAd"
     )
     messages = history_messages("abc123", [{
@@ -176,7 +181,7 @@ def test_campaign_history_export_keeps_all_assets_in_one_labeled_result():
     }])
     assert len(messages) == 1
     assert all(marker in messages[0] for marker in (
-        "===VIDEO SCRIPT===", "===SOCIAL CAPTION===", "===AD COPY===",
+        "===VIDEO SCRIPT===", "===AD COPY===",
     ))
 
 

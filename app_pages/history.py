@@ -11,7 +11,7 @@ from feedback import feedback_csv_bytes
 from exports import history_csv
 from history_ui import load_account_data, send_history_on_download
 from persistence import reviews_csv_bytes
-from prompt import get_copy_type
+from prompt import COPY_TYPES
 from studio_ui import remember_form_state, restore_form_state
 
 FEEDBACK_FILE = Path(get_setting("FEEDBACK_FILE", str(BASE_DIR / "feedback" / "feedback.csv")))
@@ -53,8 +53,9 @@ with history_tab:
         for position in range(len(history) - 1, -1, -1):
             entry = history[position]
             brief = entry["brief"]
-            copy_type = get_copy_type(brief.copy_type)
-            title = f"{copy_type.label} · {brief.product or 'Untitled brief'}"
+            copy_type = COPY_TYPES.get(brief.copy_type)
+            type_label = copy_type.label if copy_type else "Archived output"
+            title = f"{type_label} · {brief.product or 'Untitled brief'}"
             with st.expander(
                 f"{entry['time'][:16].replace('T', ' ')} · {title}",
                 expanded=history_requested and position == len(history) - 1,

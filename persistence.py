@@ -37,8 +37,6 @@ def brief_from_dict(data: dict[str, Any]) -> Brief:
             if key in values and (not isinstance(values[key], list)
                                   or any(not isinstance(item, str) for item in values[key])):
                 raise ValueError(f"{key} must be a list of text")
-        if "toggles" in values and not isinstance(values["toggles"], dict):
-            raise ValueError("toggles must be an object")
         if "natural_mode" in values and not isinstance(values["natural_mode"], bool):
             raise ValueError("natural_mode must be a boolean")
         if "versions" in values and (not isinstance(values["versions"], int)

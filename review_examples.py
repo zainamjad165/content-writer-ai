@@ -60,9 +60,9 @@ def _brief_from_row(row: dict, key: str) -> Brief:
 
 
 def _missing_labels(text: str, brief: Brief) -> list:
-    """Ads and product descriptions must use the labelled format the app produces."""
+    """Ads must use the labelled format the app produces."""
     ct = get_copy_type(brief.copy_type)
-    if ct.key not in ("ad", "product"):
+    if ct.key != "ad":
         return []
     platform = brief.platform if brief.platform in ct.platforms else ct.platforms[0]
     wanted = {m.group(1).strip() for m in LABEL_RE.finditer(ct.format_for(platform, resolve_format(ct, brief)))}
@@ -75,6 +75,13 @@ def convert(rows: list, include_high_rated: bool = False, min_rating: int = 4,
     result = Conversion()
     seen = set()
     for number, row in enumerate(rows, start=2):                 # row 1 of the CSV is the header
+        copy_type_label = (row.get("copy_type") or "").strip()
+        key = LABEL_TO_KEY.get(copy_type_label)
+        if copy_type_label and key is None:
+            result.skipped.append((number, f"unknown output type: {copy_type_label}"))
+            continue
+        key = key or "script"
+
         rewrite = (row.get("expert_rewrite") or "").strip()
         generated = (row.get("script") or "").strip()
         rating = _rating(row.get("rating"))
@@ -91,7 +98,6 @@ def convert(rows: list, include_high_rated: bool = False, min_rating: int = 4,
         if len(text.split()) < min_words:
             result.skipped.append((number, "too short to learn from"))
             continue
-        key = LABEL_TO_KEY.get(row.get("copy_type", ""), "script")
         ct = get_copy_type(key)
         if (key, text) in seen:
             result.skipped.append((number, "duplicate"))

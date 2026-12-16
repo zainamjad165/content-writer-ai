@@ -30,7 +30,7 @@ class Response:
 def brief():
     return Brief(
         product="Steel bottle", audience="Students", qualities=["Keeps cold"],
-        copy_type="caption", platform="Instagram", natural_mode=True,
+        copy_type="script", platform="Instagram Reels", natural_mode=True,
     )
 
 
@@ -40,7 +40,7 @@ def test_brief_round_trip_keeps_generation_metadata_but_omits_derived_fields():
     restored = brief_from_dict(saved)
     assert restored.product == "Steel bottle"
     assert restored.qualities == ["Keeps cold"]
-    assert restored.copy_type == "caption"
+    assert restored.copy_type == "script"
     assert restored.natural_mode is True
 
 
@@ -76,7 +76,7 @@ def test_other_users_history_is_not_requested_or_written():
 def test_reviews_round_trip_and_csv_matches_existing_feedback_export_shape():
     review = {
         "time": "2026-12-12T22:00:00",
-        "copy_type": "caption",
+        "copy_type": "script",
         "product": "Steel bottle",
         "rating": 4,
         "script": "Cold water all day",

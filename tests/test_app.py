@@ -24,8 +24,6 @@ GOOD = (
 
 CAMPAIGN_RESPONSE = (
     "===VIDEO SCRIPT===\nA short spoken script for the video builder.\n\n"
-    "===SOCIAL CAPTION===\nHOOK: A direct hook.\nBODY: The coordinated product details.\n"
-    "CTA: Learn more.\n\n"
     "===AD COPY===\nHEADLINE: Cold water all day\nPRIMARY TEXT: The product details for the ad.\n"
     "CALL TO ACTION: Shop Now"
 )
@@ -88,6 +86,16 @@ def test_guest_mode_opens_the_workspace_and_explains_temporary_history():
     assert any(r.key == "copy_type_label" for r in at.radio)
     assert any(button.key == "next_step_2" for button in at.button)
     assert not at.toggle
+
+
+def test_removed_format_in_saved_session_falls_back_to_video_script():
+    at = AppTest.from_file(APP)
+    at.session_state["workspace_mode"] = "guest"
+    at.session_state["copy_type_label"] = "Product description"
+    at.run(timeout=30)
+
+    assert not at.exception
+    assert at.radio(key="copy_type_label").value == "Video script"
 
 
 def test_guest_mode_explains_that_history_is_temporary():
@@ -423,6 +431,9 @@ def test_example_brief_survives_top_navigation_when_widget_state_was_reset():
 
 def test_campaign_pack_retries_validation_and_sends_its_video_asset_to_the_builder():
     captured = {}
+    video_script = CAMPAIGN_RESPONSE.split("===VIDEO SCRIPT===\n", 1)[1].split(
+        "\n\n===AD COPY===", 1
+    )[0]
 
     def fake_plan(request):
         captured["text"] = request.text
@@ -435,24 +446,23 @@ def test_campaign_pack_retries_validation_and_sends_its_video_asset_to_the_build
         at.radio(key="copy_type_label").set_value("Full Campaign Pack").run()
         fill(at)
         at.button(key="submit").click().run(timeout=30)
-        assert len(at.code) == 3
+        assert len(at.code) == 2
         assert [code.value for code in at.code] == [
-            "A short spoken script for the video builder.",
-            "HOOK: A direct hook.\nBODY: The coordinated product details.\nCTA: Learn more.",
-            "HEADLINE: Cold water all day\nPRIMARY TEXT: The product details for the ad.\n"
-            "CALL TO ACTION: Shop Now",
+            CAMPAIGN_RESPONSE.split("===VIDEO SCRIPT===\n", 1)[1]
+            .split("\n\n===AD COPY===", 1)[0],
+            CAMPAIGN_RESPONSE.split("===AD COPY===\n", 1)[1],
         ]
         at.button(key="send_video_0").click().run(timeout=30)
 
     assert not at.exception
     assert generate.call_count == 2
     assert captured == {
-        "text": "A short spoken script for the video builder.",
+        "text": video_script,
         "copy_type": "script",
     }
     history_text = at.session_state["history"][0]["text"]
     assert "===VIDEO SCRIPT===" in history_text
-    assert "===SOCIAL CAPTION===" in history_text and "===AD COPY===" in history_text
+    assert "===SOCIAL CAPTION===" not in history_text and "===AD COPY===" in history_text
 
 
 def test_carousel_thread_checks_output_and_sends_all_slides_to_video_builder():

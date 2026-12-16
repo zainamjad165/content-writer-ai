@@ -197,21 +197,13 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       <!-- Format Selector Card -->
       <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl flex flex-col gap-gutter-md">
         <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">What would you like to create?</h2>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md" role="radiogroup" aria-label="Content format">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md" role="radiogroup" aria-label="Content format">
           <button type="button" aria-checked="true" class="text-left p-gutter-lg rounded border-2 border-light-primary bg-light-surface-variant flex flex-col gap-gutter-xs cursor-pointer">
             <div class="flex items-center justify-between">
               <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-primary">Video Script</span>
               <span class="material-symbols-outlined text-[20px] text-light-primary" aria-hidden="true">videocam</span>
             </div>
             <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Voiceover or shot-by-shot plan</span>
-          </button>
-
-          <button type="button" aria-checked="false" class="text-left p-gutter-lg rounded border border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary flex flex-col gap-gutter-xs cursor-pointer">
-            <div class="flex items-center justify-between">
-              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Social Caption</span>
-              <span class="material-symbols-outlined text-[20px] text-brand-violet" aria-hidden="true">chat_bubble</span>
-            </div>
-            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Instagram, TikTok, FB, LinkedIn</span>
           </button>
 
           <button type="button" aria-checked="false" class="text-left p-gutter-lg rounded border border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary flex flex-col gap-gutter-xs cursor-pointer">
@@ -224,18 +216,10 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
           <button type="button" aria-checked="false" class="text-left p-gutter-lg rounded border border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary flex flex-col gap-gutter-xs cursor-pointer">
             <div class="flex items-center justify-between">
-              <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Product Description</span>
-              <span class="material-symbols-outlined text-[20px] text-brand-indigo" aria-hidden="true">inventory_2</span>
-            </div>
-            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Website, Daraz, Amazon</span>
-          </button>
-
-          <button type="button" aria-checked="false" class="text-left p-gutter-lg rounded border border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary flex flex-col gap-gutter-xs cursor-pointer">
-            <div class="flex items-center justify-between">
               <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Full Campaign Pack</span>
               <span class="material-symbols-outlined text-[20px] text-brand-violet" aria-hidden="true">layers</span>
             </div>
-            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Script, caption &amp; ad copy</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Video script &amp; ad copy</span>
           </button>
 
           <button type="button" aria-checked="false" class="text-left p-gutter-lg rounded border border-light-outline-variant bg-light-surface-container-lowest hover:border-light-primary flex flex-col gap-gutter-xs cursor-pointer">
