@@ -13,7 +13,7 @@ relevant examples, along with explicit length, claim, benefit and formatting con
 - Five-slide Instagram carousels and connected X / Twitter threads
 - Short vertical MP4 videos from any approved script, with a free English voiceover
   (pick the voice and speed, and preview it before you build), optional uploaded
-  product pictures, free locally rendered AI-directed illustrations, or clean text cards
+  product pictures, free locally rendered scene-aware illustrations, or clean text cards
 
 ## How generation works
 
@@ -50,6 +50,9 @@ Free Gemini key: https://aistudio.google.com
 4. Add Streamlit secrets in App settings -> Secrets:
 
         GEMINI_API_KEY = "your-key"
+        # Optional automatic stock footage search:
+        # PEXELS_API_KEY = "your-pexels-key"
+        # PIXABAY_API_KEY = "your-pixabay-key"
         # APP_PASSWORD = "optional"
         # DISCORD_WEBHOOK_URL = "optional, dev log (only fires if the user opts in)"
         SUPABASE_URL = "https://your-project-id.supabase.co"
@@ -77,14 +80,29 @@ limits and availability are set by Supabase and may change.
 The **Script Output** and **Video Maker** pages keep their preview frames and controls visible
 before the first generation, with clear empty states. **Saved History** provides history and
 review exports and lets users load a previous brief back into Step 1. MP4 downloads contain
-the original rendered video (720 × 1280); the responsive in-page preview does not resize the
+the original rendered video (1080 × 1920); the responsive in-page preview does not resize the
 downloaded file.
 
-When no product pictures are uploaded, Video Maker can create stylized illustrated scenes
-locally from the script's visual directions. This makes no image-generation API calls and
-adds no image-generation cost. These illustrations are graphic art, not photorealistic
-images or accurate screenshots of the product; use uploaded screenshots when the exact UI
-needs to appear.
+Video Maker uses each timestamped shot as its own scene: its visual direction and time range
+control the visuals and duration, while the script's on-screen text and optional voiceover
+captions appear in the video. Captions default on when spoken lines are present and can be
+disabled. The closing scene uses a designed end card with the product name, the script's CTA,
+the first supplied product benefit, and an optional uploaded product photo. Editor-only scene
+numbers, timestamps and progress indicators are not burned into the finished MP4. Pillow
+composites callouts and captions; bundled imageio-ffmpeg encodes the result locally. Optionally
+configure a free Pexels or Pixabay API key
+(`PEXELS_API_KEY` / `PIXABAY_API_KEY`) in `.env` or Streamlit secrets to automatically find
+portrait stock footage for each non-CTA visual. The same stock clip is not reused within one
+video. Matches must share multiple meaningful scene terms; weak or duplicate matches fall back
+to a local illustration or card instead.
+Matches are cached for 24 hours and creator/provider credits with source links are shown beside
+the rendered video. If keys are absent, a matching clip cannot be found, or a provider is
+unavailable, the local illustration/card renderer is used instead. Uploaded product photos
+retain their proportions in a framed card; on the closing scene, the photo appears on the designed
+end card. Local illustrations are graphic art, not photorealistic images or exact product
+screenshots. The fallback includes purpose-drawn headphone and bottle scenes, plus setting
+details such as desks, cafés, libraries, cars, and bags. API
+quotas and provider licenses apply; review the displayed source credits before publishing.
 
 The Video Maker's **Edit storyboard** panel lets you adjust shot length, visual direction,
 voiceover, on-screen text, captions and visual source for each scene. You can also reorder,

@@ -32,6 +32,7 @@ class Segment:
     voiceover: str = ""
     on_screen: str = ""
     kind: str = "lifestyle"            # "product", "cta" or "lifestyle"
+    time_label: str = ""
 
     @property
     def duration(self) -> float:
@@ -85,7 +86,16 @@ def plan_segments(text: str, brief: Brief) -> list:
         for shot in shots[:MAX_SEGMENTS]:
             nums = [int(n) for n in re.findall(r"\d+", shot["time"])]
             start, end = (nums + [0, 0])[:2]
-            segments.append(Segment(float(start), float(end), shot["visual"], shot["voiceover"], shot["on_screen"]))
+            segments.append(
+                Segment(
+                    float(start),
+                    float(end),
+                    shot["visual"],
+                    shot["voiceover"],
+                    shot["on_screen"],
+                    time_label=shot["time"],
+                )
+            )
     else:
         sentences = _split_sentences(text)[:MAX_SEGMENTS]
         total = float(target_seconds(brief))
@@ -102,16 +112,18 @@ def plan_segments(text: str, brief: Brief) -> list:
 
 def assign_sources(segments: list, n_images: int, overrides: dict | None = None,
                    illustrations: bool = False) -> list:
-    """Choose an uploaded picture, local AI-directed illustration, or text card per segment."""
+    """Choose an uploaded picture, scene-aware local illustration, or text card per segment."""
     overrides = overrides or {}
     out, image_count = [], 0
-    for index, _ in enumerate(segments):
+    for index, segment in enumerate(segments):
         choice = overrides.get(index, "Auto")
         if choice == "Text card":
             source = {"type": "card"}
         elif choice == "My product image":
             source = {"type": "image", "image_index": index % n_images} if n_images else {"type": "card"}
         elif choice == "AI illustration" and illustrations:
+            source = {"type": "illustration"}
+        elif choice == "Auto" and illustrations and segment.kind == "lifestyle":
             source = {"type": "illustration"}
         elif n_images:
             source = {"type": "image", "image_index": image_count % n_images}

@@ -177,6 +177,34 @@ def test_output_and_video_builder_placeholders_are_always_visible():
     assert any(item.value == "Start with a brief" for item in at.page_link)
 
 
+def test_video_maker_defaults_voiceover_captions_on_for_scripted_scenes():
+    script = (
+        "0-4s\nVISUAL: A traveler studies a phrase on a phone.\n"
+        "VOICEOVER: Practice one useful phrase before you go.\n"
+        "ON-SCREEN TEXT: PRACTICE ANYWHERE"
+    )
+    at = fresh()
+    at.session_state["result"] = {
+        "brief": Brief(
+            product="Travel Spanish Practice",
+            audience="Travelers",
+            qualities=["Audio lessons"],
+            copy_type="script",
+            format="Shot-by-shot (timestamps)",
+            language="English",
+        ),
+        "versions": [{
+            "text": script,
+            "assets": {"Video Script": script},
+        }],
+    }
+
+    at.switch_page("app_pages/video_maker.py").run(timeout=30)
+
+    assert not at.exception
+    assert at.checkbox(key="video_captions_0").value is True
+
+
 def test_empty_history_has_a_direct_start_action():
     at = fresh()
     at.switch_page("app_pages/history.py").run(timeout=30)
@@ -584,7 +612,17 @@ def test_video_download_state_keeps_the_rendered_mp4_bytes_unchanged(tmp_path):
     output_dir.mkdir()
     video_path = output_dir / "video.mp4"
     video_path.write_bytes(original_bytes)
-    rendered = VideoResult(path=video_path, seconds=8.0, notes=[], plan=[{}])
+    rendered = VideoResult(
+        path=video_path,
+        seconds=8.0,
+        notes=[],
+        plan=[{}],
+        credits=[{
+            "provider": "Pexels",
+            "creator": "Test creator",
+            "page_url": "https://www.pexels.com/video/example/",
+        }],
+    )
     plan = [{"index": 0, "time": "0-8s", "visual": "", "voiceover": "A test script.",
              "source": "Text card"}]
     with patch("llm.generate", return_value=structured_response(GOOD)), \
@@ -623,6 +661,8 @@ def test_video_download_state_keeps_the_rendered_mp4_bytes_unchanged(tmp_path):
     assert not at.exception
     assert at.session_state["video_result"]["bytes"] == original_bytes
     assert any(button.key == "dl_video" for button in at.download_button)
+    assert any("1080 × 1920" in item.value for item in at.caption)
+    assert at.get_by_key("video_stock_credit_0").label == "View source clip"
     request = build_video.call_args.args[0]
     assert "VOICEOVER: Edited voiceover for this scene." in request.text
     assert request.preserve_scene_timing

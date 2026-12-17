@@ -46,7 +46,7 @@ from exports import parse_shot_list
 from video_assets import AssetError
 from video_pipeline import MAX_IMAGES, VideoRequest
 from video_plan import MAX_SEGMENTS, MAX_TOTAL_SECONDS, SOURCE_CHOICES
-from video_render import RenderError
+from video_render import H as VIDEO_HEIGHT, RenderError, W as VIDEO_WIDTH
 from video_editor import (
     EditableScene,
     initial_scenes,
@@ -1074,8 +1074,8 @@ def render_video_maker() -> None:
     st.title("Video Maker")
     with st.container(border=True, key="video-card"):
         st.caption(
-            "Turn a script into a vertical video with optional product pictures or free locally "
-            "drawn scene illustrations, voiceover, and captions."
+            "Turn a script into a vertical video with automatically matched free stock footage "
+            "when API keys are configured, plus local visual fallbacks, voiceover, and captions."
         )
         if result:
             current_index = st.session_state.get("video_version", 0)
@@ -1138,20 +1138,20 @@ def render_video_maker() -> None:
         elif cached_uploads and not uploads:
             st.caption("Previously selected pictures are kept for this browser session.")
         want_illustrations = st.checkbox(
-            "Create AI-directed illustrations (free)",
+            "Use scene-aware local illustrations (free)",
             value=True,
             key="video_illustrations",
             help=(
-                "Uses the script's visual directions to draw stylized scenes locally. "
-                "No image-generation API is called; these are not photorealistic or exact product screenshots."
+                "Draws scenes from the script's subject, action, and setting with Pillow. "
+                "No image-generation API is called; these are stylized, not photorealistic."
             ),
         )
         if want_illustrations:
             st.caption(
-                "Drawn locally from the script's scene directions; stylized graphics, not exact product screenshots."
+                "Local graphics adapt to familiar products and settings; they are not exact product photos."
             )
         else:
-            st.caption("Turn this on for free locally rendered illustrations when you have no product pictures.")
+            st.caption("Turn this on for free scene-aware graphics when you have no product pictures.")
         want_voice = st.checkbox(
             "Add a voiceover (free Microsoft voice)", value=True, key="video_voice",
         )
@@ -1199,12 +1199,13 @@ def render_video_maker() -> None:
             finally:
                 shutil.rmtree(preview_dir, ignore_errors=True)
 
-        has_on_screen_text = bool(parse_shot_list(video_text))
         captions_key = f"video_captions_{picked}" if result else "video_captions_placeholder"
+        captions_default = bool(spoken_text(video_text, video_brief).strip())
         want_captions = st.checkbox(
             "Show captions of the voiceover",
-            value=not has_on_screen_text,
+            value=captions_default,
             key=captions_key,
+            help="Starts on for scripts with spoken lines. Captions use the exact voiceover text.",
         )
         video_request = VideoRequest(
             text=video_text,
@@ -1430,6 +1431,7 @@ def render_video_maker() -> None:
                         "bytes": video_bytes,
                         "seconds": made.seconds,
                         "notes": made.notes,
+                        "credits": made.credits,
                     }
                     st.session_state["videos_made"] = made_so_far + 1
                     sid = st.session_state.setdefault("sid", uuid.uuid4().hex[:6])
@@ -1458,12 +1460,25 @@ def render_video_maker() -> None:
                 key="dl_video",
                 icon=":material/download:",
             )
-            st.caption(f"{ready['seconds']:.1f} seconds · rendered at 720 × 1280.")
+            st.caption(
+                f"{ready['seconds']:.1f} seconds · rendered at "
+                f"{VIDEO_WIDTH} × {VIDEO_HEIGHT}."
+            )
             for note in ready["notes"]:
                 st.warning(note)
+            credits = ready.get("credits", [])
+            if credits:
+                with st.expander("Stock footage credits"):
+                    for index, credit in enumerate(credits):
+                        st.caption(f"{credit['creator']} · {credit['provider']}")
+                        st.link_button(
+                            "View source clip",
+                            credit["page_url"],
+                            key=f"video_stock_credit_{index}",
+                        )
             st.caption(
-                "Check the voice, captions and pictures before you post. You are responsible for "
-                "having the right to use any pictures you upload."
+                "Check the voice, captions, and visuals before posting. Confirm usage rights for "
+                "uploaded images and review the stock-footage credits."
             )
         else:
             with st.container(key="video-preview-empty"):

@@ -94,13 +94,15 @@ def types(sources):
     return [s["type"] for s in sources]
 
 
-def test_auto_sources_use_uploaded_pictures_illustrations_or_text_cards():
+def test_auto_sources_use_illustrations_for_lifestyle_and_images_for_product_scenes():
     sources = assign_sources(segs(), n_images=2)
     assert types(sources) == ["image"] * 4
     assert [s["image_index"] for s in sources] == [0, 1, 0, 1]
     assert set(types(assign_sources(segs(), n_images=0))) == {"card"}
     assert set(types(assign_sources(segs(), n_images=0, illustrations=True))) == {"illustration"}
-    assert types(assign_sources(segs(), n_images=2, illustrations=True)) == ["image"] * 4
+    with_illustrations = assign_sources(segs(), n_images=2, illustrations=True)
+    assert types(with_illustrations) == ["image", "image", "illustration", "image"]
+    assert [source.get("image_index") for source in with_illustrations] == [0, 1, None, 0]
 
 
 def test_the_person_can_override_any_segment():

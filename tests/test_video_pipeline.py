@@ -1,11 +1,14 @@
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import video_pipeline
+from exports import parse_shot_list
 from media import info, make_picture, make_tone
 from prompt import Brief
 from video_assets import AssetError
@@ -45,6 +48,15 @@ def brief(**kw):
     return Brief(**base)
 
 
+@pytest.fixture(autouse=True)
+def prevent_implicit_network_stock_searches(monkeypatch):
+    monkeypatch.setattr(
+        video_pipeline.stock_media,
+        "configured_api_keys",
+        lambda: {},
+    )
+
+
 def test_initial_scenes_keep_script_content_and_initialize_captions():
     scenes = initial_scenes(
         "0-3s\nVISUAL: Bottle on a desk.\nVOICEOVER: Cold water all day.\nON-SCREEN TEXT: 24 HOURS",
@@ -57,6 +69,7 @@ def test_initial_scenes_keep_script_content_and_initialize_captions():
     assert scenes[0].voiceover == scenes[0].caption == "Cold water all day."
     assert scenes[0].on_screen == "24 HOURS"
     assert scenes[0].source == "Auto"
+    assert (scenes[0].script_start, scenes[0].script_end) == (0, 3)
 
 
 def test_generated_scenes_default_to_one_second_and_remain_editable():
@@ -69,7 +82,21 @@ def test_generated_scenes_default_to_one_second_and_remain_editable():
     assert scene_edits_changed(scenes, original)
     serialized = serialize_scenes(scenes)
     assert "0-4s\nVISUAL: Runner jogs across an open field" in serialized
-    assert "4-5s\nVISUAL: Runner jogs along a busy town street" in serialized
+    assert "4-6s\nVISUAL: Runner jogs along a busy town street" in serialized
+
+
+def test_storyboard_content_edits_preserve_original_script_timestamps():
+    scenes = initial_scenes(SHORT, brief())
+    scenes[0].visual = "Runner jogs uphill at sunrise."
+
+    serialized = serialize_scenes(scenes)
+
+    assert serialized.startswith(
+        "0-2s\nVISUAL: Runner jogs uphill at sunrise.\n"
+        "VOICEOVER: This field ends most runs."
+    )
+    assert "\n2-4s\nVISUAL: Runner jogs along a busy town street." in serialized
+    assert "\n4-6s\nVISUAL: A product shot of the trail running shoes" in serialized
 
 
 def test_added_scene_defaults_to_one_second():
@@ -140,16 +167,256 @@ def test_the_plan_shows_time_words_and_where_each_picture_comes_from():
     request = VideoRequest(SHORT, brief(), images=[b"x"])
     plan = build_plan(request)
     assert [p["time"] for p in plan] == ["0-2s", "2-4s", "4-6s"]
-    assert plan[0]["source"] == "Your product image 1" and plan[2]["source"] == "Your product image 1"
+    assert plan[0]["source"] == "Your product image 1"
+    assert plan[2]["source"] == "Branded closing card"
     assert plan[2]["kind"] == "cta" and plan[0]["on_screen"] == "FIELD TEST"
     assert build_plan(VideoRequest("", brief())) == []
+
+
+def test_plan_explains_automatic_stock_and_local_fallback(monkeypatch):
+    monkeypatch.setattr(
+        video_pipeline.stock_media,
+        "configured_api_keys",
+        lambda: {"Pexels": "test-key", "Pixabay": ""},
+    )
+
+    plan = build_plan(VideoRequest(SHORT, brief(), illustrations=True))
+
+    assert [scene["source"] for scene in plan] == [
+        "Automatic stock footage or local fallback",
+        "Automatic stock footage or local fallback",
+        "Branded closing card",
+    ]
+
+
+def test_timestamped_script_fields_reach_each_video_scene_unchanged(monkeypatch, tmp_path):
+    captured = stub_render(monkeypatch)
+    make_video(
+        VideoRequest(
+            SHORT.replace("0-2s", "0–2s"),
+            brief(),
+            voice=False,
+            captions=True,
+            illustrations=True,
+        ),
+        tmp_path,
+    )
+
+    first, second, final = captured["items"]
+    assert first["time_label"] == "0–2s"
+    assert first["duration"] == 2
+    assert first["visual"] == "Runner jogs across an open field at sunrise."
+    assert first["text"] == "FIELD TEST"
+    assert first["caption"] == "This field ends most runs."
+    assert second["time_label"] == "2-4s"
+    assert second["visual"] == "Runner jogs along a busy town street."
+    assert final["time_label"] == "4-6s"
+    assert final["text"] == "20% OFF"
+    assert final["caption"] == "Tap the link in bio."
+
+
+def test_stock_clips_are_matched_to_script_scenes_and_keep_timestamp_durations(
+    monkeypatch, tmp_path,
+):
+    captured = stub_render(monkeypatch)
+    clip_path = tmp_path / "stock.mp4"
+    clip_path.write_bytes(b"stock")
+    monkeypatch.setattr(
+        video_pipeline.stock_media,
+        "configured_api_keys",
+        lambda: {"Pexels": "test-key", "Pixabay": ""},
+    )
+    searches = []
+    exclusions = []
+
+    def fake_fetch(visual, *, duration, api_keys, exclude_video_ids):
+        searches.append((visual, duration, api_keys))
+        exclusions.append(set(exclude_video_ids))
+        return (
+            SimpleNamespace(
+                path=clip_path,
+                provider="Pexels",
+                creator="Test creator",
+                page_url="https://www.pexels.com/video/example/",
+                video_id=str(len(searches)),
+                query=" ".join(visual.split()[:3]),
+            ),
+            None,
+        )
+
+    monkeypatch.setattr(video_pipeline.stock_media, "fetch_stock_clip", fake_fetch)
+    result = make_video(
+        VideoRequest(SHORT, brief(), voice=False, illustrations=True),
+        tmp_path / "render",
+    )
+
+    assert [query[0] for query in searches] == [
+        "Runner jogs across an open field at sunrise.",
+        "Runner jogs along a busy town street.",
+    ]
+    assert [query[1] for query in searches] == [2, 2]
+    assert all(query[2]["Pexels"] == "test-key" for query in searches)
+    assert exclusions == [set(), {"Pexels:1"}]
+    assert [item["bg"] for item in captured["items"]] == ["video", "video", "endcard"]
+    assert [item["duration"] for item in captured["items"]] == [2, 2, 2]
+    assert [item["time_label"] for item in captured["items"]] == ["0-2s", "2-4s", "4-6s"]
+    assert [item["visual"] for item in captured["items"]] == [
+        segment["visual"] for segment in parse_shot_list(SHORT)
+    ]
+    assert [scene["source"] for scene in result.plan] == [
+        "Pexels stock footage",
+        "Pexels stock footage",
+        "Branded closing card",
+    ]
+    assert result.credits == [{
+        "provider": "Pexels",
+        "creator": "Test creator",
+        "page_url": "https://www.pexels.com/video/example/",
+    }]
+
+
+def test_stock_lookup_failure_uses_local_visuals_without_breaking_video(
+    monkeypatch, tmp_path,
+):
+    captured = stub_render(monkeypatch)
+    monkeypatch.setattr(
+        video_pipeline.stock_media,
+        "configured_api_keys",
+        lambda: {"Pexels": "test-key", "Pixabay": ""},
+    )
+    monkeypatch.setattr(
+        video_pipeline.stock_media,
+        "fetch_stock_clip",
+        lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")),
+    )
+
+    result = make_video(
+        VideoRequest(SHORT, brief(), voice=False, illustrations=True),
+        tmp_path,
+    )
+
+    assert [item["bg"] for item in captured["items"]] == [
+        "illustration",
+        "illustration",
+        "endcard",
+    ]
+    assert result.credits == []
+    assert result.notes and "Local visuals were used instead" in result.notes[0]
+
+
+def test_weak_stock_matches_use_the_script_guided_local_visuals(
+    monkeypatch, tmp_path,
+):
+    captured = stub_render(monkeypatch)
+    monkeypatch.setattr(
+        video_pipeline.stock_media,
+        "configured_api_keys",
+        lambda: {"Pexels": "test-key", "Pixabay": ""},
+    )
+    monkeypatch.setattr(
+        video_pipeline.stock_media,
+        "fetch_stock_clip",
+        lambda *args, **kwargs: (None, "no portrait clip matched"),
+    )
+
+    result = make_video(
+        VideoRequest(SHORT, brief(), voice=False, illustrations=True),
+        tmp_path,
+    )
+
+    assert [item["bg"] for item in captured["items"]] == [
+        "illustration",
+        "illustration",
+        "endcard",
+    ]
+    assert result.credits == []
+    assert result.notes and "Local visuals were used instead" in result.notes[0]
+
+
+def test_duplicate_stock_clip_falls_back_instead_of_reusing_the_same_footage(
+    monkeypatch, tmp_path,
+):
+    captured = stub_render(monkeypatch)
+    clip_path = tmp_path / "duplicate.mp4"
+    clip_path.write_bytes(b"stock")
+    monkeypatch.setattr(
+        video_pipeline.stock_media,
+        "configured_api_keys",
+        lambda: {"Pexels": "test-key", "Pixabay": ""},
+    )
+    calls = []
+
+    def repeated_clip(visual, **kwargs):
+        calls.append((visual, set(kwargs["exclude_video_ids"])))
+        return (
+            SimpleNamespace(
+                path=clip_path,
+                provider="Pexels",
+                creator="Test creator",
+                page_url="https://www.pexels.com/video/example/",
+                video_id="same-video",
+                query=" ".join(visual.split()[:3]),
+            ),
+            None,
+        )
+
+    monkeypatch.setattr(video_pipeline.stock_media, "fetch_stock_clip", repeated_clip)
+
+    result = make_video(
+        VideoRequest(SHORT, brief(), voice=False, illustrations=True),
+        tmp_path / "render",
+    )
+
+    assert calls[0][1] == set()
+    assert calls[1][1] == {"Pexels:same-video"}
+    assert [item["bg"] for item in captured["items"]] == [
+        "video",
+        "illustration",
+        "endcard",
+    ]
+    assert result.notes and "Local visuals were used instead" in result.notes[0]
+
+
+def test_missing_stock_keys_use_local_fallback_with_a_clear_note(monkeypatch, tmp_path):
+    captured = stub_render(monkeypatch)
+
+    result = make_video(
+        VideoRequest(SHORT, brief(), voice=False, illustrations=True),
+        tmp_path,
+    )
+
+    assert [item["bg"] for item in captured["items"]] == [
+        "illustration",
+        "illustration",
+        "endcard",
+    ]
+    assert result.notes
+    assert "PEXELS_API_KEY or PIXABAY_API_KEY" in result.notes[0]
+
+
+def test_auto_images_are_reserved_for_product_and_cta_scenes():
+    request = VideoRequest(
+        SHORT,
+        brief(),
+        images=[b"product image"],
+        voice=False,
+        illustrations=True,
+    )
+
+    plan = build_plan(request)
+
+    assert [scene["source"] for scene in plan] == [
+        "Free scene-aware illustration",
+        "Free scene-aware illustration",
+        "Branded closing card",
+    ]
 
 
 def test_at_most_six_pictures_are_used_and_overrides_are_respected(monkeypatch, tmp_path):
     captured = stub_render(monkeypatch)
     request = VideoRequest(SHORT, brief(), images=[b"x"] * 9, voice=False, overrides={0: "My product image", 1: "Text card"})
     make_video(request, tmp_path)
-    assert [i["bg"] for i in captured["items"]] == ["image", "card", "image"]
+    assert [i["bg"] for i in captured["items"]] == ["image", "card", "endcard"]
     assert len(list(tmp_path.glob("upload_*.bin"))) == MAX_IMAGES
 
 
@@ -161,10 +428,14 @@ def test_a_complete_video_is_made_with_uploaded_pictures_and_a_voice(tmp_path, m
                         progress=lambda fraction, message: seen.append(fraction))
     assert result.notes == []
     assert result.seconds == pytest.approx(6.0, abs=0.6)
-    assert "Audio: aac" in info(result.path) and "720x1280" in info(result.path)
+    assert "Audio: aac" in info(result.path) and "1080x1920" in info(result.path)
     assert [text for text, voice in spoken] == ["This field ends most runs.", "Not these shoes.", "Tap the link in bio."]
     assert {voice for _, voice in spoken} == {"en-US-AriaNeural"}
-    assert [p["source"] for p in result.plan] == ["Your product image 1"] * 3
+    assert [p["source"] for p in result.plan] == [
+        "Your product image 1",
+        "Your product image 1",
+        "Branded closing card",
+    ]
     assert seen == sorted(seen) and seen[-1] == 1.0
 
 
@@ -192,17 +463,24 @@ def test_one_failed_voice_line_removes_the_voice_everywhere_so_it_is_never_half_
 def test_with_nothing_to_show_every_part_is_a_text_card(tmp_path, monkeypatch):
     captured = stub_render(monkeypatch)
     make_video(VideoRequest(SHORT, brief(), voice=False), tmp_path)
-    assert [i["bg"] for i in captured["items"]] == ["card"] * 3
+    assert [i["bg"] for i in captured["items"]] == ["card", "card", "endcard"]
     assert captured["items"][0]["card_title"] == "Trail running shoes"
 
 
 def test_free_illustrations_use_ai_visual_directions_without_images(tmp_path, monkeypatch):
     captured = stub_render(monkeypatch)
     request = VideoRequest(SHORT, brief(), voice=False, illustrations=True)
-    assert {row["source"] for row in build_plan(request)} == {"Free AI-directed illustration"}
+    assert {row["source"] for row in build_plan(request)} == {
+        "Free scene-aware illustration",
+        "Branded closing card",
+    }
 
     make_video(request, tmp_path)
-    assert [item["bg"] for item in captured["items"]] == ["illustration"] * 3
+    assert [item["bg"] for item in captured["items"]] == [
+        "illustration",
+        "illustration",
+        "endcard",
+    ]
     assert captured["items"][0]["visual"] == "Runner jogs across an open field at sunrise."
 
 
@@ -217,6 +495,20 @@ def test_on_screen_text_and_captions_follow_simple_rules(tmp_path, monkeypatch):
     assert [(i["text"], i["caption"]) for i in captured["items"]][0] == ("", "Would your desk survive a workday?")
     make_video(VideoRequest(PLAIN, brief(format="Voiceover only"), voice=False, captions=False), tmp_path / "d")
     assert all(i["text"] == "" and i["caption"] == "" for i in captured["items"])
+
+
+def test_identical_on_screen_text_is_not_lost_when_captions_are_disabled(tmp_path, monkeypatch):
+    captured = stub_render(monkeypatch)
+    text = (
+        "0-2s\nVISUAL: A product on a desk.\n"
+        "VOICEOVER: One clear product benefit.\n"
+        "ON-SCREEN TEXT: One clear product benefit."
+    )
+
+    make_video(VideoRequest(text, brief(), voice=False, captions=False), tmp_path)
+
+    assert captured["items"][0]["text"] == "One clear product benefit."
+    assert captured["items"][0]["caption"] == ""
 
 
 def test_caption_overrides_can_change_or_hide_individual_captions(tmp_path, monkeypatch):
